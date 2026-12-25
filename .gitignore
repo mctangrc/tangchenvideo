@@ -1,0 +1,30 @@
+# 本地运行数据与设置
+.videohub/
+.dsh/
+*.log
+
+# 发布产物（安装包、便携包、APK 等二进制文件不进 Git，放到 Releases）
+/*.exe
+/*.msi
+/*.apk
+/*.idsig
+/*.zip
+/src/bin/
+/src/node/
+
+# Windows 安装包构建临时目录
+dist/
+build/
+!android/build.sh
+
+# Android / HarmonyOS 构建产物
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/debug.keystore
+harmony/.hvigor/
+harmony/oh_modules/
+harmony/entry/build/
+harmony/entry/.preview/
+harmony/entry/oh_modules/

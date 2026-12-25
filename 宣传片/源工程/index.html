@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>视频聚合下载器 · 宣传片舞台</title>
+<style>
+  :root{
+    --ink:#070B16;
+    --brand:#4F8CFF;
+    --brand2:#7C5CFF;
+    --text:#EDF1FA;
+    --muted:#8B93A8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:1920px;height:1080px;overflow:hidden;background:#000}
+  body{
+    font-family:"HarmonyOS Sans SC","HarmonyOS Sans","PingFang SC","Microsoft YaHei UI",
+      "Noto Sans CJK SC","Noto Sans SC",system-ui,sans-serif;
+    color:var(--text);
+    -webkit-font-smoothing:antialiased;
+  }
+  #stage{position:relative;width:1920px;height:1080px;overflow:hidden;
+    background:#070B16 url(assets/bg.jpg) center center/cover no-repeat}
+
+  /* ── 背景光斑 ── */
+  .blob{position:absolute;border-radius:50%;filter:blur(90px);will-change:transform,opacity}
+  .b1{width:1100px;height:1100px;left:-260px;top:-420px;
+      background:radial-gradient(closest-side,rgba(79,140,255,.55),transparent 70%)}
+  .b2{width:1200px;height:1200px;right:-320px;top:-200px;
+      background:radial-gradient(closest-side,rgba(124,92,255,.45),transparent 70%)}
+  .b3{width:900px;height:900px;left:38%;bottom:-560px;
+      background:radial-gradient(closest-side,rgba(86,120,255,.28),transparent 70%)}
+  .grain{position:absolute;inset:0;opacity:.035;mix-blend-mode:overlay;pointer-events:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E")}
+
+  /* ── 片头 ── */
+  #intro{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:0;will-change:transform,opacity}
+  .mark{position:relative;width:104px;height:104px;border-radius:26px;flex:none;
+    background:linear-gradient(150deg,#4F8CFF,#7C5CFF);
+    box-shadow:0 26px 60px rgba(79,140,255,.45),inset 0 1px 0 rgba(255,255,255,.35)}
+  .mark svg{position:absolute;inset:0;width:100%;height:100%}
+  #h1{font-size:104px;font-weight:800;letter-spacing:-.03em;line-height:1.08;margin-top:34px}
+  #h2{font-size:104px;font-weight:800;letter-spacing:-.03em;line-height:1.12;
+    background:linear-gradient(100deg,#9CC0FF,#C9AEFF 52%,#FFC2D9);
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  #sub{margin-top:26px;font-size:30px;letter-spacing:.32em;color:#93A0BD;font-weight:500}
+
+  /* ── 窗口 ── */
+  #device{position:absolute;left:370px;top:150px;width:1180px;border-radius:18px;overflow:hidden;
+    background:#0E1526;box-shadow:0 60px 140px rgba(0,0,0,.65),0 0 0 1px rgba(255,255,255,.1);
+    will-change:transform,opacity}
+  .winbar{position:relative;z-index:6;height:38px;display:flex;align-items:center;gap:8px;padding:0 16px;
+    background:#141C31;border-bottom:1px solid rgba(255,255,255,.07)}
+  .winbar i{width:11px;height:11px;border-radius:50%;background:#FF5F57}
+  .winbar i:nth-child(2){background:#FEBC2E}
+  .winbar i:nth-child(3){background:#28C840}
+  .winbar span{margin-left:12px;font-size:13px;color:rgba(255,255,255,.42)}
+  .dim{position:absolute;inset:0;background:#04070F;opacity:0;z-index:5;pointer-events:none}
+  .viewport{position:relative;width:1180px;height:752px;overflow:hidden;background:#F4F6F9}
+  .cam{position:absolute;left:0;top:0;will-change:transform;transform-origin:0 0}
+  .cam img{display:block;width:1180px;height:auto}
+
+  /* 高亮框 */
+  #ring{position:absolute;border-radius:12px;opacity:0;
+    border:3px solid #2E6BFF;background:transparent;
+    box-shadow:0 0 0 7px rgba(46,107,255,.16);
+    will-change:opacity}
+
+  /* ── 清晰度弹窗 ── */
+  #dlg{position:absolute;left:1090px;top:236px;width:680px;border-radius:16px;overflow:hidden;
+    background:#fff;box-shadow:0 50px 110px rgba(0,0,0,.6),0 0 0 1px rgba(0,0,0,.06);
+    will-change:transform,opacity}
+  #dlg img{display:block;width:680px;height:auto}
+
+  /* ── 下载面板 ── */
+  #panel{position:absolute;left:340px;top:214px;width:1240px;padding:30px 34px 34px;border-radius:26px;
+    background:linear-gradient(180deg,rgba(26,34,56,.96),rgba(16,22,40,.96));
+    box-shadow:0 60px 140px rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,255,255,.1);
+    will-change:transform,opacity}
+  .phead{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+  .phead b{font-size:28px;font-weight:700;letter-spacing:.01em}
+  .phead .pill{font-size:17px;color:#9FC0FF;background:rgba(79,140,255,.16);
+    padding:5px 14px;border-radius:999px;border:1px solid rgba(79,140,255,.3)}
+  .row{padding:24px 26px;border-radius:14px;background:rgba(255,255,255,.05);margin-bottom:14px;
+    box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+  .row .t{display:flex;justify-content:space-between;align-items:baseline;gap:20px}
+  .row .title{font-size:25px;font-weight:650;color:#E9EEF9;letter-spacing:.01em}
+  .row .pct{font-size:20px;color:#9AA3B8;font-variant-numeric:tabular-nums}
+  .row .bar{margin-top:16px;height:12px;border-radius:99px;background:#1C2540;overflow:hidden}
+  .row .fill{height:100%;width:0;border-radius:99px;
+    background:linear-gradient(90deg,#4F8CFF,#7C5CFF);will-change:width}
+  .row .meta{margin-top:13px;font-size:19px;color:#8B93A8;display:flex;gap:12px;align-items:center;
+    font-variant-numeric:tabular-nums}
+  .row.done .fill{background:linear-gradient(90deg,#22B07D,#3ED6A0)}
+  .row.done .pct{color:#3ED6A0}
+  .row.done .meta{color:#3ED6A0}
+  .check{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;
+    border-radius:50%;background:#22B07D;color:#062b1f;font-size:15px;font-weight:900;opacity:0}
+
+  /* ── 片尾 ── */
+  #outro{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;opacity:0;will-change:transform,opacity}
+  #outro .mark{width:118px;height:118px;border-radius:30px}
+  #outro h2{margin-top:38px;font-size:76px;font-weight:800;letter-spacing:-.02em}
+  #outro .badges{margin-top:26px;font-size:28px;color:#A9B6D4;letter-spacing:.06em}
+  #outro .badges span{color:#5B6784;margin:0 14px}
+  #outro .plat{margin-top:14px;font-size:21px;color:#5E6980;letter-spacing:.1em}
+
+  /* ── 字幕 ── */
+  #cap{position:absolute;left:120px;bottom:96px;opacity:0;will-change:transform,opacity}
+  #capK{display:block;font-size:19px;letter-spacing:.28em;color:#6E8BC8;margin-bottom:12px;font-weight:600}
+  #capT{display:block;font-size:42px;font-weight:750;letter-spacing:-.01em;color:#F2F5FC}
+  .accent{color:#8FB4FF}
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- 片头 -->
+  <div id="intro">
+    <div class="mark" id="mark1">
+      <svg viewBox="0 0 104 104">
+        <polygon points="36,27 36,68 72,47.5" fill="#fff"/>
+        <rect x="27" y="75" width="50" height="4.6" rx="2.3" fill="rgba(255,255,255,.35)"/>
+        <rect x="27" y="75" width="31" height="4.6" rx="2.3" fill="#fff"/>
+      </svg>
+    </div>
+    <h1 id="h1">一个窗口</h1>
+    <h2 id="h2">搜遍全网视频</h2>
+    <p id="sub">聚合搜索 · 一键下载</p>
+  </div>
+
+  <!-- 程序窗口 -->
+  <div id="device">
+    <div class="winbar"><i></i><i></i><i></i><span>视频聚合下载器</span></div>
+    <div class="dim" id="dim"></div>
+    <div class="viewport">
+      <div class="cam" id="cam">
+        <img src="assets/shot-main.png" alt="">
+        <div id="ring"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 清晰度弹窗 -->
+  <div id="dlg"><img src="assets/shot-quality.png" alt=""></div>
+
+  <!-- 下载面板 -->
+  <div id="panel">
+    <div class="phead">
+      <b>下载队列 <span style="color:#6C7690;font-weight:600;font-size:18px">(3)</span></b>
+      <span class="pill">进行中 2 · 已完成 1</span>
+    </div>
+
+    <div class="row" id="r1">
+      <div class="t"><span class="title">在云南的第七天：住在洱海边的客栈，日出太美了</span><span class="pct" id="p1">0%</span></div>
+      <div class="bar"><div class="fill" id="f1"></div></div>
+      <div class="meta"><span id="m1">1080P 高清 · 0 B / 96.0 MB</span></div>
+    </div>
+
+    <div class="row" id="r2">
+      <div class="t"><span class="title">一个人坐绿皮火车穿越中国最西端</span><span class="pct" id="p2">0%</span></div>
+      <div class="bar"><div class="fill" id="f2"></div></div>
+      <div class="meta"><span id="m2">720P 高清 · 0 B / 128 MB</span></div>
+    </div>
+
+    <div class="row" id="r3">
+      <div class="t"><span class="title">4K 航拍｜雪山与湖泊的湛蓝对话</span><span class="pct" id="p3">排队中</span></div>
+      <div class="bar"><div class="fill" id="f3"></div></div>
+      <div class="meta"><span id="m3">1080P+ 高码率 · 等待中</span></div>
+    </div>
+  </div>
+
+  <!-- 片尾 -->
+  <div id="outro">
+    <div class="mark" id="mark2">
+      <svg viewBox="0 0 104 104">
+        <polygon points="36,27 36,68 72,47.5" fill="#fff"/>
+        <rect x="27" y="75" width="50" height="4.6" rx="2.3" fill="rgba(255,255,255,.35)"/>
+        <rect x="27" y="75" width="31" height="4.6" rx="2.3" fill="#fff"/>
+      </svg>
+    </div>
+    <h2>视频聚合下载器</h2>
+    <div class="badges">免安装依赖<span>·</span>内置 ffmpeg<span>·</span>支持 4K</div>
+    <div class="plat">Windows 10 / 11 · 64 位</div>
+  </div>
+
+  <div id="cap"><span id="capK"></span><b id="capT"></b></div>
+</div>
+
+<script>
+(function(){
+  var S = 1180/1200;                 // 截图 → 视口缩放
+  var el = function(id){ return document.getElementById(id); };
+  var eIntro=el('intro'), eMark=el('mark1'), eH1=el('h1'), eH2=el('h2'), eSub=el('sub'),
+      eDev=el('device'), eCam=el('cam'), eRing=el('ring'), eDlg=el('dlg'),
+      ePanel=el('panel'), eOutro=el('outro'), eCap=el('cap'), eCapK=el('capK'), eCapT=el('capT'),
+      eDim=el('dim');
+
+  // ── 缓动 ──
+  function seg(t,a,b){ return Math.max(0, Math.min(1, (t-a)/(b-a))); }
+  function out(t){ return 1-Math.pow(1-t,3); }
+  function inOut(t){ return t<.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2; }
+  function ease(t){ return inOut(t); }
+  function mix(a,b,t){ return a+(b-a)*t; }
+  // 入场/出场窗口：a..b 淡入，c..d 淡出
+  function win(t,a,b,c,d){
+    if (t<a||t>d) return 0;
+    if (t<b) return out(seg(t,a,b));
+    if (t>c) return 1-out(seg(t,c,d));
+    return 1;
+  }
+  function hide(e){ e.style.opacity=0; }
+  function show(e,o){ e.style.opacity=o; }
+
+  // ── 摄像机：把截图某个点拉到视口中心 ──
+  // cx,cy 为截图坐标（未缩放）
+  var VW = 1180, VH = 752, IH = 767;
+  function camera(k, cx, cy){
+    var vx = VW/2, vy = VH/2;
+    var px = cx*S, py = cy*S;
+    var tx = vx - px*k, ty = vy - py*k;
+    // 限制在图像范围内，避免露出空白
+    tx = Math.min(0, Math.max(VW - VW*k, tx));
+    ty = Math.min(0, Math.max(VH - IH*k, ty));
+    eCam.style.transform = 'translate('+tx.toFixed(2)+'px,'+ty.toFixed(2)+'px) scale('+k.toFixed(4)+')';
+  }
+  function ring(rect, op, pulse){
+    if (op<=0.001){ eRing.style.opacity=0; return; }
+    eRing.style.opacity=op;
+    eRing.style.left  = (rect[0]*S-6)+'px';
+    eRing.style.top   = (rect[1]*S-6)+'px';
+    eRing.style.width = (rect[2]*S+12)+'px';
+    eRing.style.height= (rect[3]*S+12)+'px';
+    var g = 0.12+0.10*Math.sin(pulse*3.4);
+    eRing.style.boxShadow = '0 0 0 7px rgba(46,107,255,'+g.toFixed(2)+')';
+  }
+
+  // 截图里的目标区域 {x,y,w,h}
+  var R_SEARCH=[412,14,518,36], R_LIST=[178,214,600,176], R_BTN=[670,100,100,36];
+
+  // 字幕
+  var CAPS=[
+    [4.75, 7.05, '01 / 聚合搜索', '一个输入框，搜遍所有站点'],
+    [7.05, 9.55, '02 / 结果混排', '封面、时长、播放量一眼挑'],
+    [9.55,10.90, '03 / 直接下载', '双击就开始下'],
+    [10.90,13.30,'04 / 选择清晰度','每个清晰度都标了真实大小'],
+    [13.40,16.95,'05 / 多任务并发','进度、速度、剩余时间都看得见'],
+    [17.95,21.20,'06 / 开始使用','搜、找、下，三步搞定']
+  ];
+
+  function fmt(b){
+    if (b>=1048576) return (b/1048576).toFixed(1)+' MB';
+    return (b/1024).toFixed(0)+' KB';
+  }
+
+  window.render = function(t){
+
+    // ── 片头 0 - 3.95 ──
+    var iOut = seg(t,3.30,3.95);
+    eIntro.style.opacity = 1-out(iOut);
+    eIntro.style.transform = 'translateY('+(-46*out(iOut)).toFixed(1)+'px) scale('+(1-0.04*out(iOut)).toFixed(3)+')';
+
+    var m1 = win(t,0.00,0.75,3.05,3.70);
+    eMark.style.opacity = m1;
+    eMark.style.transform = 'translateY('+mix(18,0,out(seg(t,0,0.75))).toFixed(1)+'px) scale('+mix(0.82,1,out(seg(t,0,0.8))).toFixed(3)+')';
+
+    var h1 = win(t,0.95,1.55,3.05,3.70);
+    eH1.style.opacity = h1;
+    eH1.style.transform = 'translateY('+mix(26,0,out(seg(t,0.95,1.6))).toFixed(1)+'px)';
+
+    var h2 = win(t,1.45,2.10,3.05,3.70);
+    eH2.style.opacity = h2;
+    eH2.style.transform = 'translateY('+mix(30,0,out(seg(t,1.45,2.15))).toFixed(1)+'px)';
+
+    var sb = win(t,2.10,2.75,3.05,3.70);
+    eSub.style.opacity = sb*0.95;
+    eSub.style.transform = 'translateY('+mix(18,0,out(seg(t,2.1,2.8))).toFixed(1)+'px)';
+
+    // ── 窗口 3.6 - 13.4 ──
+    var devIn = out(seg(t,3.45,4.45));
+    var devOut = out(seg(t,13.00,13.72));
+    var devOp = devIn*(1-devOut);
+    eDev.style.opacity = devOp;
+    var dx = mix(520,0,devIn) - 14*seg(t,4.60,13.0);
+    var dy = mix(40,0,devIn) + (1-devOut)*-30;
+    var ds = mix(1.05,1,devIn)*(1-0.02*devOut);
+    eDev.style.transform = 'translate('+dx.toFixed(1)+'px,'+dy.toFixed(1)+'px) scale('+ds.toFixed(4)+')';
+    eDim.style.opacity = (0.48*out(seg(t,10.85,11.55))*(1-out(seg(t,13.0,13.62)))).toFixed(3);
+
+    // 摄像机与高亮框
+    if (t < 4.8){
+      camera(1.0, 600, 390);
+      ring(R_SEARCH, 0, t);
+    } else if (t < 6.95){
+      var k1 = mix(1.0,1.16,ease(seg(t,4.80,5.55)));
+      camera(k1, 671, 32);
+      ring(R_SEARCH, win(t,4.95,5.35,6.55,6.95), t);
+    } else if (t < 9.45){
+      var p = ease(seg(t,6.95,7.75));
+      var k2 = mix(1.16,1.10,p);
+      var cx = mix(671, 403, p), cy = mix(32, 300, p);
+      camera(k2, cx, cy);
+      ring(R_LIST, win(t,7.35,7.85,9.05,9.45), t);
+    } else if (t < 10.9){
+      var q = ease(seg(t,9.45,10.25));
+      var k3 = mix(1.10,1.19,q);
+      var cx3 = mix(403, 720, q), cy3 = mix(300, 118, q);
+      camera(k3, cx3, cy3);
+      ring(R_BTN, win(t,9.55,9.95,10.75,11.05), t);
+    } else {
+      camera(1.19, 720, 150);
+      ring(R_BTN, 0, t);
+    }
+
+    // ── 清晰度弹窗 10.75 - 13.55 ──
+    var dIn = out(seg(t,10.80,11.55));
+    var dOut = out(seg(t,12.85,13.50));
+    var dOp = dIn*(1-dOut);
+    eDlg.style.opacity = dOp;
+    eDlg.style.transform =
+      'translate('+mix(300,0,dIn).toFixed(1)+'px,'+(mix(220,0,dIn)+ (1-dOut)*-60).toFixed(1)+'px)'+
+      ' scale('+mix(0.88,1,dIn).toFixed(3)+') rotate('+mix(4.5,0,dIn).toFixed(2)+'deg)';
+
+    // ── 下载面板 13.4 - 17.3 ──
+    var pIn = out(seg(t,13.40,14.25));
+    var pOut = out(seg(t,17.05,17.62));
+    var pOp = pIn*(1-pOut);
+    ePanel.style.opacity = pOp;
+    ePanel.style.transform = 'translateY('+mix(50,0,pIn).toFixed(1)+'px) scale('+mix(0.965,1,pIn).toFixed(3)+')';
+    ePanel.style.visibility = pOp>0.001 ? 'visible' : 'hidden';
+
+    // 进度条
+    var g1 = ease(seg(t,13.95,16.15));
+    var g2 = ease(seg(t,14.10,16.60));
+    var g3 = ease(seg(t,14.55,17.30));
+    var b1done = g1 >= 1;
+    el('f1').style.width = (g1*100).toFixed(2)+'%';
+    el('p1').textContent = Math.round(g1*100)+'%';
+    el('m1').innerHTML = b1done
+      ? '<span class="check" style="opacity:1">✓</span> 1080P 高清 · 96.0 MB · 已完成'
+      : '1080P 高清 · '+fmt(g1*96*1048576)+' / 96.0 MB · '+(2.6+Math.sin(t*7)*0.5).toFixed(1)+' MB/s';
+    el('r1').className = 'row'+(b1done?' done':'');
+
+    el('f2').style.width = (Math.min(g2,0.62)*100).toFixed(2)+'%';
+    el('p2').textContent = Math.round(Math.min(g2,0.62)*100)+'%';
+    el('m2').textContent = '720P 高清 · '+fmt(Math.min(g2,0.62)*128*1048576)+' / 128 MB · '+(1.4+Math.sin(t*5.3+1)*0.3).toFixed(1)+' MB/s';
+
+    el('f3').style.width = (Math.min(g3,0.16)*100).toFixed(2)+'%';
+    el('p3').textContent = g3>0.02 ? Math.round(Math.min(g3,0.16)*100)+'%' : '排队中';
+    el('m3').textContent = g3>0.02
+      ? '1080P+ 高码率 · '+fmt(Math.min(g3,0.16)*210*1048576)+' / 210 MB · 等待合并'
+      : '1080P+ 高码率 · 等待中';
+
+    // ── 片尾 17.6 - end ──
+    var oIn = out(seg(t,17.52,18.45));
+    eOutro.style.opacity = oIn;
+    eOutro.style.transform = 'scale('+mix(1.06,1,oIn).toFixed(3)+')';
+    var mk = out(seg(t,17.58,18.32));
+    eMark2 = el('mark2');
+    eMark2.style.transform = 'translateY('+mix(20,0,mk).toFixed(1)+'px) scale('+mix(0.88,1,mk).toFixed(3)+')';
+    el('mark2').style.opacity = mk;
+
+    // ── 字幕 ──
+    var capOn = false;
+    for (var i=0;i<CAPS.length;i++){
+      var c = CAPS[i];
+      if (t>=c[0] && t<=c[1]){
+        var a = out(seg(t,c[0],c[0]+0.42));
+        var b = 1-out(seg(t,c[1]-0.34,c[1]));
+        eCapK.textContent = c[2];
+        eCapT.textContent = c[3];
+        eCap.style.opacity = a*b;
+        eCap.style.transform = 'translateY('+(-14*(1-a)+10*(1-b)).toFixed(1)+'px)';
+        capOn = true;
+        break;
+      }
+    }
+    if (!capOn) eCap.style.opacity = 0;
+  };
+
+  window.render(0);
+})();
+</script>
+</body>
+</html>

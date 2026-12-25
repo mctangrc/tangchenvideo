@@ -1,0 +1,20 @@
+视频聚合下载器 · HarmonyOS HAP ArkTS 源码工程
+==============================================
+
+本机没有 HarmonyOS SDK / DevEco Studio / HAP 签名 Profile，因此没有生成可安装的 .hap，
+只交付 ArkTS 源码工程（harmony/）。
+
+当前工程是标准 Stage 模型工程外壳（本机没有鸿蒙工具链，未编译验证）：
+· EntryAbility + ArkWeb Web 组件
+· rawfile/web/ 中带有与 Android / Windows 同源的 Web 前端资源
+· 页面顶部有“核心后端待接入”的提示条
+· 尚未把搜索、解析、下载、预览、历史、设置后端移植到 ArkTS
+
+在 DevEco Studio 里：
+1. 打开 harmony/ 目录。
+2. 配置签名（.p12/.cer/.p7b 或自动签名）。
+3. 同步依赖后构建 entry 模块。
+4. 继续把 Android 版 Platforms.kt / LocalServer.kt 的核心逻辑移植到 ArkTS，
+   或改为 WebView + javaScriptProxy 的 HTTP 桥接；完成后移除提示条。
+
+源码目录：harmony/

@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "1.15.0",
+  "description": "视频聚合下载器核心入口（HAP 源码壳）",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {}
+}

@@ -1,0 +1,8 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "videohub_harmony",
+  "version": "1.15.0",
+  "description": "视频聚合下载器 HarmonyOS HAP 源码工程",
+  "dependencies": {},
+  "devDependencies": {}
+}

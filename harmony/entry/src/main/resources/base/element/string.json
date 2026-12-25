@@ -1,0 +1,7 @@
+{
+  "string": [
+    { "name": "app_name", "value": "视频聚合下载器" },
+    { "name": "module_desc", "value": "视频聚合下载器 HAP 源码工程" },
+    { "name": "ability_desc", "value": "视频聚合下载器" }
+  ]
+}

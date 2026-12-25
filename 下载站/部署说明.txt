@@ -1,0 +1,23 @@
+视频聚合下载器 · 官网 / 下载站
+========================
+
+文件：
+  index.html   页面
+  style.css    样式
+  app.js       弹窗 / 复制密码
+  assets/      图标
+
+怎么发布：
+  把本目录里的所有文件（index.html、style.css、app.js、assets/）上传到任意静态网站空间即可，
+  也可以直接拖到 Netlify Drop；不需要后端。
+
+版本文件：
+  version.json 里写着当前最新版本号、网盘地址和密码。
+  程序每次启动会读取 https://tangvidio.netlify.app/version.json；
+  以后发新版，只要把这里的 version 改大（例如 1.17.0）并重新上传网站即可。
+  index.html 里的 meta app-version 也会被读取，作为备用。
+
+下载按钮：
+  点「立即下载」弹出密码框，显示「请复制密码：i5k0」，
+  「复制密码」点击后变成「已复制」，点「跳转」打开：
+  https://wwawp.lanzouu.com/b01jtmhd7a

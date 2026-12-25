@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>视频聚合下载器</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 104 104" aria-hidden="true">
+      <defs><linearGradient id="lg" x1="0" y1="0" x2="104" y2="104" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#4F8CFF"/><stop offset="1" stop-color="#7C5CFF"/></linearGradient></defs>
+      <rect width="104" height="104" rx="24" fill="url(#lg)"/>
+      <polygon points="36,27 36,68 72,47.5" fill="#fff"/>
+      <rect x="27" y="75" width="50" height="4.6" rx="2.3" fill="rgba(255,255,255,.35)"/>
+      <rect x="27" y="75" width="31" height="4.6" rx="2.3" fill="#fff"/>
+    </svg>
+    <div class="bname">
+      <b>视频聚合下载器</b>
+      <small id="ver">v1.15.0</small>
+    </div>
+  </div>
+  <div class="top-right">
+    <span id="topHint" class="top-hint">独立桌面窗口</span>
+  </div>
+</header>
+
+<main>
+  <!-- ───────────── 视频 ───────────── -->
+  <section class="page on" id="page-videos">
+    <div class="searchbar">
+      <select id="source" title="搜索源">
+        <option value="all">全部</option>
+        <option value="bili">哔哩哔哩</option>
+        <option value="douyin">抖音</option>
+        <option value="xhs">小红书</option>
+      </select>
+      <textarea id="q" rows="1" autocomplete="off" spellcheck="false"
+             placeholder="输入关键词搜索 B 站 / 小红书 / 抖音，或粘贴链接；每行一个可批量解析"></textarea>
+      <button id="go" class="btn primary">搜索</button>
+    </div>
+
+    <div class="filterbar hidden" id="filterbar">
+      <select id="fSite" title="按平台筛选"><option value="">全部平台</option></select>
+      <select id="fDur" title="按时长筛选">
+        <option value="">全部时长</option>
+        <option value="short">1 分钟内</option>
+        <option value="mid">1–10 分钟</option>
+        <option value="long">10 分钟以上</option>
+        <option value="unknown">时长未知</option>
+      </select>
+      <input id="fText" type="text" placeholder="标题 / 作者关键词">
+      <button id="fReset" class="btn ghost sm" type="button">重置</button>
+      <span id="fCount" class="selinfo"></span>
+    </div>
+
+    <div class="batchbar hidden" id="batchbar">
+      <label class="pickall"><input type="checkbox" id="selAll"> 全选</label>
+      <span class="selinfo" id="selCount">已选 0 个</span>
+      <span class="grow"></span>
+      <button id="btnBatch" class="btn primary sm" type="button">批量下载</button>
+    </div>
+
+    <div class="results">
+      <div class="pane-head">
+        <b>视频</b>
+        <span id="hint" class="hint">搜索：哔哩哔哩 / 抖音 / 小红书；快手、央视频等粘贴链接下载</span>
+      </div>
+      <div class="list-wrap">
+        <div id="list" class="list"></div>
+        <div id="empty" class="empty">
+          <div class="empty-ico">
+            <svg viewBox="0 0 24 24" width="26" height="26"><path fill="currentColor"
+              d="M10 4a6 6 0 1 0 3.9 10.6l4.3 4.3 1.4-1.4-4.3-4.3A6 6 0 0 0 10 4Zm0 2a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z"/></svg>
+          </div>
+          <p id="emptyTitle">开始搜索吧</p>
+          <small id="emptyTips">Android 核心版 关键词搜索：哔哩哔哩、小红书、抖音<br>粘贴链接：抖音、快手、小红书、B 站<br>可一次粘贴多行链接批量解析，勾选后批量下载；预览与下载均使用手机本地</small>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── 任务 ───────────── -->
+  <section class="page" id="page-tasks">
+    <div class="tasks-col">
+      <div class="pane-box">
+        <div class="pane-head">
+          <b>正在下载 <span id="qcount" class="count"></span></b>
+        </div>
+        <div id="activeTasks" class="tasks"></div>
+      </div>
+      <div class="pane-box grow">
+        <div class="pane-head">
+          <b>下载记录</b>
+          <button id="btnClearHistory" class="btn ghost sm" type="button">清空记录</button>
+        </div>
+        <div class="filterbar" id="historyBar">
+          <select id="hState" title="按状态筛选">
+            <option value="">全部状态</option>
+            <option value="done">已完成</option>
+            <option value="fail">失败</option>
+            <option value="cancel">已取消</option>
+          </select>
+          <select id="hTime" title="按时间筛选">
+            <option value="">全部时间</option>
+            <option value="today">今天</option>
+            <option value="7">近 7 天</option>
+            <option value="30">近 30 天</option>
+          </select>
+          <input id="hText" type="text" placeholder="标题 / 平台关键词">
+          <button id="hReset" class="btn ghost sm" type="button">重置</button>
+        </div>
+        <div id="history" class="tasks"></div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ───────────── 极简视频剪辑器 ───────────── -->
+  <section class="page" id="page-edit">
+    <div class="edit-wrap">
+      <div class="edit-head">
+        <div>
+          <h2>极简视频剪辑器</h2>
+          <p>导入视频 → 剪片段 → 加标题 / 字幕 / 水印 → 导出 MP4。全程本机处理，不上传。</p>
+        </div>
+        <span class="edit-badge">给老师用</span>
+      </div>
+      <div class="edit-toolbar">
+        <span class="edit-draft-state" id="editDraftState">草稿自动保存</span>
+        <span class="grow"></span>
+        <button id="btnEditUndo" class="btn ghost sm" type="button" disabled title="撤销（Ctrl+Z）">撤销</button>
+        <button id="btnEditRedo" class="btn ghost sm" type="button" disabled title="重做（Ctrl+Y）">重做</button>
+        <button id="btnEditNew" class="btn ghost sm" type="button">新建工程</button>
+      </div>
+
+      <div class="edit-card">
+        <div class="edit-card-head">
+          <b>1. 视频片段</b>
+          <div class="edit-actions">
+            <button id="btnEditAddVideos" class="btn primary sm" type="button">添加视频</button>
+            <button id="btnEditAddRecord" class="btn ghost sm" type="button">从下载记录添加</button>
+          </div>
+        </div>
+        <div class="edit-path hidden" id="editPathRow">
+          <textarea id="editPathInput" rows="2" placeholder="粘贴视频完整路径，每行一个；也可以从「下载记录」添加"></textarea>
+          <button id="btnEditAddPath" class="btn primary sm" type="button">添加</button>
+        </div>
+        <div class="edit-clips" id="editClips"></div>
+        <div class="edit-empty" id="editClipEmpty">还没有视频。先点「添加视频」，也可以从「下载记录」里选。</div>
+      </div>
+
+      <div class="edit-card">
+        <div class="edit-card-head">
+          <b>2. 预览并裁剪当前片段</b>
+          <span class="edit-sub" id="editClipLabel">没有选中片段</span>
+        </div>
+        <div class="edit-video-row">
+          <div class="edit-video-box">
+            <video id="editSourceVideo" controls preload="metadata" playsinline></video>
+            <small class="edit-video-msg hidden" id="editSrcMsg"></small>
+          </div>
+          <div class="edit-trim">
+            <div class="edit-tripline">
+              <span>当前播放：<b id="editNow">00:00</b></span>
+              <button id="btnEditPlaySeg" class="btn ghost sm" type="button">播放本段</button>
+            </div>
+            <div class="edit-fields">
+              <label>起点（秒）<input id="editStart" type="number" min="0" step="0.1"></label>
+              <label>终点（秒）<input id="editEnd" type="number" min="0" step="0.1"></label>
+            </div>
+            <div class="edit-actions">
+              <button id="btnEditSetStart" class="btn ghost sm" type="button">当前设为起点</button>
+              <button id="btnEditSetEnd" class="btn ghost sm" type="button">当前设为终点</button>
+            </div>
+            <div class="edit-actions">
+              <button id="btnEditSplit" class="btn ghost sm" type="button">在当前位置分割</button>
+              <button id="btnEditDelete" class="btn danger sm" type="button">删除片段</button>
+            </div>
+            <small class="edit-tip">切掉中间的片段：先「在当前位置分割」，再删除不要的那段。</small>
+          </div>
+        </div>
+      </div>
+
+      <div class="edit-card">
+        <div class="edit-card-head"><b>3. 画面与声音</b><span class="edit-sub">对所有片段统一处理</span></div>
+        <div class="edit-grid">
+          <label>画面比例
+            <select id="editAspect">
+              <option value="16:9">16:9 横屏</option>
+              <option value="9:16">9:16 竖屏</option>
+              <option value="4:3">4:3</option>
+              <option value="1:1">1:1</option>
+              <option value="custom">自定义比例</option>
+            </select>
+          </label>
+          <div class="edit-custom hidden" id="editCustomRatioWrap">
+            <label>宽 <input id="editCustomW" type="number" min="1" max="100" step="1" value="16"></label>
+            <span>:</span>
+            <label>高 <input id="editCustomH" type="number" min="1" max="100" step="1" value="9"></label>
+          </div>
+          <label>填充方式
+            <select id="editFit">
+              <option value="fit">完整保留（加黑边）</option>
+              <option value="fill">裁剪填满（可能剪掉边缘）</option>
+            </select>
+          </label>
+          <label>导出清晰度
+            <select id="editResolution">
+              <option value="1080">1080p</option>
+              <option value="720">720p</option>
+            </select>
+          </label>
+          <label>旋转
+            <select id="editRotate">
+              <option value="0">不旋转</option>
+              <option value="90">顺时针 90°</option>
+              <option value="180">180°</option>
+              <option value="270">逆时针 90°</option>
+            </select>
+          </label>
+          <div class="edit-flips">
+            <label class="checkline"><input id="editHflip" type="checkbox"> 左右翻转</label>
+            <label class="checkline"><input id="editVflip" type="checkbox"> 上下翻转</label>
+          </div>
+          <label>音量 <span id="editVolLabel">100%</span>
+            <input id="editVolume" type="range" min="0" max="200" step="5" value="100">
+          </label>
+          <label class="checkline"><input id="editMute" type="checkbox"> 整个成片静音</label>
+        </div>
+        <div class="edit-outinfo" id="editOutInfo">输出：1280 × 720</div>
+      </div>
+
+      <div class="edit-card">
+        <div class="edit-card-head"><b>4. 标题 / 水印 / 字幕</b></div>
+        <div class="edit-subhead">文字标题（可加多个）</div>
+        <div id="editTitles"></div>
+        <button id="btnEditAddTitle" class="btn ghost sm" type="button">添加文字</button>
+        <div class="edit-subhead">水印</div>
+        <div class="edit-grid">
+          <label>文字水印
+            <input id="editWmText" type="text" placeholder="例如：XX 学校 · 姓名">
+          </label>
+          <label>文字水印位置
+            <select id="editWmTextPos">
+              <option value="tl">左上</option>
+              <option value="tr">右上</option>
+              <option value="bl">左下</option>
+              <option value="br" selected>右下</option>
+            </select>
+          </label>
+          <label>文字水印大小
+            <select id="editWmTextSize">
+              <option value="sm" selected>小</option>
+              <option value="md">中</option>
+              <option value="lg">大</option>
+            </select>
+          </label>
+          <label class="span-all">图片水印（校徽等）
+            <div class="edit-file-row">
+              <input id="editWmImage" type="text" placeholder="图片水印路径，可不填">
+              <button id="btnEditWmImagePick" class="btn ghost sm" type="button">选择图片</button>
+            </div>
+          </label>
+          <label>图片水印位置
+            <select id="editWmImagePos">
+              <option value="tl" selected>左上</option>
+              <option value="tr">右上</option>
+              <option value="bl">左下</option>
+              <option value="br">右下</option>
+            </select>
+          </label>
+          <label>图片水印大小
+            <select id="editWmImageSize">
+              <option value="sm">小</option>
+              <option value="md" selected>中</option>
+              <option value="lg">大</option>
+            </select>
+          </label>
+          <label>图片水印透明度 <span id="editWmOpacityLabel">80%</span>
+            <input id="editWmImageOpacity" type="range" min="0" max="100" step="5" value="80">
+          </label>
+        </div>
+        <div class="edit-subhead">SRT 字幕</div>
+        <div class="edit-file-row">
+          <input id="editSubtitle" type="text" placeholder="SRT 字幕文件完整路径">
+          <button id="btnEditSubtitlePick" class="btn ghost sm" type="button">选择 SRT</button>
+        </div>
+        <div class="edit-srt-options">
+          <label class="checkline"><input id="editSubAuto" type="checkbox"> 按原视频时间自动对齐</label>
+          <label>字幕整体偏移（秒）<input id="editSubOffset" type="number" min="-600" max="600" step="0.1" value="0"></label>
+        </div>
+        <small class="edit-tip">默认字幕时间按成片；如果 SRT 是原视频的，勾选「按原视频时间自动对齐」，裁掉片头 / 删中间后字幕会跟着剪（要求所有片段来自同一个原视频；多个来源请用偏移）。偏移正数延后，负数提前。</small>
+      </div>
+
+      <div class="edit-card">
+        <div class="edit-card-head"><b>5. 预览与导出</b></div>
+        <div class="edit-grid">
+          <label>成片名称（可不填）
+            <input id="editOutputName" type="text" placeholder="不填则用第一个视频的名字">
+          </label>
+        </div>
+        <div class="edit-actions">
+          <button id="btnEditPreview" class="btn ghost" type="button">生成预览</button>
+          <button id="btnEditExport" class="btn primary" type="button">导出 MP4</button>
+        </div>
+        <small class="edit-tip" id="editExportTip">预览是低清晰度；导出会按上面选的清晰度重新生成。导出文件另存到下载目录，不覆盖原视频。</small>
+        <div class="edit-records">
+          <div class="edit-records-head"><b>最近导出</b></div>
+          <div id="editRecords"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── 极限压缩 ───────────── -->
+  <section class="page" id="page-compress">
+    <div class="compress-wrap">
+      <div class="convert-card">
+        <div class="convert-ico">
+          <svg viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M11 2h2v7.17l2.59-2.58L17 8l-5 5-5-5 1.41-1.41L11 9.17V2ZM4 18h16v2H4v-2Zm0-4h16v2H4v-2Z"/></svg>
+        </div>
+        <h3>极限压缩</h3>
+        <p>把视频、音频、图片压到最小。可以从电脑导入，也可以从下载记录里选已下载的文件。</p>
+        <div class="conv-actions">
+          <button id="btnPickCompress" class="btn primary" type="button">导入文件</button>
+          <button id="btnCompressHistory" class="btn ghost" type="button">从下载记录选择</button>
+        </div>
+        <div class="conv-path hidden" id="compressPathRow">
+          <input id="compressPathInput" type="text" placeholder="粘贴文件完整路径，如 C:\Videos.mp4">
+          <button id="btnCompressPath" class="btn primary" type="button">添加</button>
+        </div>
+        <small id="compressTip">固定为极限压缩：视频→480p H.264（24fps，单声道音频）；音频→MP3 64k 单声道；图片→JPG（最长边 1280 内）。输出另存为（压缩），不覆盖原文件。</small>
+      </div>
+      <div class="compress-panel">
+        <div class="compress-head"><b>待压缩文件</b><span id="compressCount">0 个</span></div>
+        <div id="compressFiles" class="compress-list"><div class="edit-records-empty">还没有文件。点上面的按钮导入，或从下载记录里选。</div></div>
+        <div class="compress-actions">
+          <button id="btnCompressStart" class="btn primary" type="button" disabled>开始极限压缩</button>
+          <button id="btnCompressClear" class="btn ghost" type="button">清空列表</button>
+        </div>
+        <small class="edit-tip">一次最多 50 个；不支持的文件会跳过。压缩后清晰度 / 音质会下降，想要更好画质请用「格式转换器」。</small>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── 格式转换器 ───────────── -->
+  <section class="page" id="page-convert">
+    <div class="convert-wrap">
+      <div class="convert-card">
+        <div class="convert-ico">
+          <svg viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"/></svg>
+        </div>
+        <h3>格式转换器</h3>
+        <p>从电脑或下载记录里选视频 / 音频 / 图片，应用会自动识别格式；支持批量压缩 / 批量转换。</p>
+        <div class="conv-actions">
+          <button id="btnPickConvert" class="btn primary" type="button">选择文件</button>
+          <button id="btnConvertHistory" class="btn ghost" type="button">从下载记录选择</button>
+          <button id="btnConvertBatch" class="btn ghost" type="button">批量处理</button>
+        </div>
+        <div class="conv-path hidden" id="convPathRow">
+          <input id="convPathInput" type="text" placeholder="粘贴文件完整路径，如 C:\Videos\a.mp4">
+          <button id="btnConvPath" class="btn primary" type="button">识别</button>
+        </div>
+        <small id="convertTip">支持 视频 / 音频 / 图片 · 也可从下载记录里选</small>
+      </div>
+      <div class="convert-last hidden" id="convertLast">
+        <span class="convert-last-label">上次转换</span>
+        <span id="convertLastText"></span>
+        <button id="btnConvertOpen" class="btn ghost sm" type="button">打开位置</button>
+      </div>
+      <div class="convert-notes">
+        视频可转 MP4 / MKV / MOV / WebM / AVI / FLV / GIF；音频可转 MP3 / M4A / WAV / FLAC / OGG / OPUS / AAC；图片可转 JPG / PNG / WebP / BMP / GIF / TIFF。
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── 我的 ───────────── -->
+  <section class="page" id="page-me">
+    <div class="me">
+      <div class="me-card">
+        <h3>外观</h3>
+        <div class="f">
+          <label>主题</label>
+          <div class="seg" id="themeSeg">
+            <button type="button" data-theme="auto">跟随系统</button>
+            <button type="button" data-theme="light">浅色</button>
+            <button type="button" data-theme="dark">深色</button>
+          </div>
+          <small>改完立即预览，点底部「保存设置」后记住</small>
+        </div>
+        <div class="f">
+          <label>强调色</label>
+          <div class="swatches" id="accentRow">
+            <button type="button" class="sw" data-accent="blue" title="蓝色"></button>
+            <button type="button" class="sw" data-accent="purple" title="紫色"></button>
+            <button type="button" class="sw" data-accent="green" title="绿色"></button>
+            <button type="button" class="sw" data-accent="orange" title="橙色"></button>
+            <button type="button" class="sw" data-accent="pink" title="粉色"></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="me-card">
+        <h3>下载</h3>
+        <div class="f">
+          <label>下载目录</label>
+          <div class="inline">
+            <input type="text" id="sDir" placeholder="保存视频和图片的文件夹">
+            <button type="button" id="btnPickDir" class="btn ghost sm">选择</button>
+            <button type="button" id="btnOpenDir" class="btn ghost sm">打开</button>
+          </div>
+          <small>视频和图片都存在这里，图片会单独建一个同名文件夹</small>
+        </div>
+        <div class="f">
+          <label>同时下载</label>
+          <input type="text" id="sConc" style="width:80px">
+          <small>同时下载几个任务，建议 3（1–8）</small>
+        </div>
+        <div class="f">
+          <label class="checkline"><input type="checkbox" id="sAutoOpen"> 下载完成后自动打开所在文件夹</label>
+        </div>
+        <div class="f">
+          <label>代理</label>
+          <input type="text" id="sProxy" placeholder="127.0.0.1:7890">
+          <small>留空直连</small>
+        </div>
+      </div>
+
+      <div class="me-card">
+        <h3>平台 Cookie</h3>
+        <div class="f">
+          <div class="cookie-head"><label>哔哩哔哩 Cookie</label><button id="btnLoginBili" class="btn ghost sm" type="button">登录并获取</button></div>
+          <textarea id="sBili" placeholder="SESSDATA=...; bili_jct=...;"></textarea>
+          <small id="biliCookieTip">点「登录并获取」登录后自动保存 Cookie；也可以手动粘贴。可解锁 1080P / 4K</small>
+        </div>
+        <div class="f">
+          <div class="cookie-head"><label>抖音 Cookie</label><button id="btnLoginDouyin" class="btn ghost sm" type="button">登录并获取</button></div>
+          <textarea id="sDy" placeholder="ttwid=...; odin_tt=...;"></textarea>
+          <small id="douyinCookieTip">点「登录并获取」登录后自动保存整条 Cookie；也可以手动粘贴</small>
+        </div>
+        <div class="f">
+          <div class="cookie-head"><label>小红书 Cookie</label><button id="btnLoginXhs" class="btn ghost sm" type="button">登录并获取</button></div>
+          <textarea id="sXhs" placeholder="a1=...; web_session=...;"></textarea>
+          <small id="xhsCookieTip">点「登录并获取」登录后自动保存 Cookie；也可以手动粘贴</small>
+        </div>
+      </div>
+
+            <div class="me-card cookie-help">
+        <h3>Cookie 使用说明</h3>
+        <ol>
+          <li><b>什么时候需要：</b>B站登录后可解锁 1080P / 4K；小红书下载笔记需要登录；抖音下载一般不需要 Cookie。B站不登录也能搜和下载（画质较低）。</li>
+          <li><b>Android 版：</b>点上面的「登录并获取」，在应用内登录页里登录；登录后点顶部「完成并保存 Cookie」，会自动填入并保存。</li>
+          <li><b>手动粘贴：</b>也可以在浏览器登录后复制 Cookie，粘贴到上方对应输入框，再点页面底部「保存设置」。</li>
+          <li><b>注意：</b>Cookie 相当于登录凭证，只保存在手机本机，不要发给别人。平台改版或过期后，重新登录或更新一次即可。</li>
+        </ol>
+      </div>
+
+<div class="me-card">
+        <h3>平台快捷跳转</h3>
+        <div class="quick-links">
+          <a class="btn ghost sm" href="https://www.bilibili.com/" target="_blank" rel="noopener noreferrer">哔哩哔哩</a>
+          <a class="btn ghost sm" href="https://www.douyin.com/" target="_blank" rel="noopener noreferrer">抖音</a>
+          <a class="btn ghost sm" href="https://www.xiaohongshu.com/" target="_blank" rel="noopener noreferrer">小红书</a>
+          <a class="btn ghost sm" href="https://www.kuaishou.com/" target="_blank" rel="noopener noreferrer">快手</a>
+          <a class="btn ghost sm" href="https://weibo.com/" target="_blank" rel="noopener noreferrer">微博</a>
+          <a class="btn ghost sm" href="https://v.qq.com/" target="_blank" rel="noopener noreferrer">腾讯视频</a>
+          <a class="btn ghost sm" href="https://www.iqiyi.com/" target="_blank" rel="noopener noreferrer">爱奇艺</a>
+          <a class="btn ghost sm" href="https://www.youku.com/" target="_blank" rel="noopener noreferrer">优酷</a>
+          <a class="btn ghost sm" href="https://www.cctv.com/" target="_blank" rel="noopener noreferrer">央视网</a>
+        </div>
+        <small class="edit-tip">点击会在浏览器中打开平台首页；要自动获取登录 Cookie，请用上面的「登录并获取」。</small>
+      </div>
+
+      <div class="me-card">
+        <h3>关于</h3>
+        <div class="about-row"><span>版本</span><b id="meVer">v1.15.0</b>
+          <button id="btnCheckUpdate" class="btn ghost sm" type="button">检查更新</button></div>
+        <div class="about-row"><span>配置文件</span><code id="meConfig">—</code></div>
+        <div class="about-row"><span>解析引擎</span>
+          <span class="engine-inline">
+            <span class="dot" id="dotFfmpeg"></span>ffmpeg
+            <span class="dot" id="dotYtdlp"></span>yt-dlp
+          </span>
+        </div>
+      </div>
+
+      <div class="me-save">
+        <button id="okS" class="btn primary" type="button">保存设置</button>
+      </div>
+
+      <div class="me-card danger-zone">
+        <h3>卸载</h3>
+        <p class="danger-tip">卸载会删除程序本体、快捷方式和卸载信息；正在下载的任务会中断。
+          下载的视频、设置和 Cookie 会保留。</p>
+        <button id="btnUninstall" class="btn danger" type="button">卸载视频聚合下载器</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="status">
+  <span id="statLeft">保存到：—</span>
+  <span id="statRight"></span>
+</footer>
+
+<!-- 底部栏 -->
+<nav class="tabbar">
+  <button class="tab on" type="button" data-tab="videos">
+    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5Zm2 0v14h12V5H6Zm3 2.5 6 3.5-6 3.5v-7Z"/></svg>
+    <span>视频</span>
+  </button>
+  <button class="tab" type="button" data-tab="tasks">
+    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 2a7 7 0 1 1 0 14 7 7 0 0 1 0-14Zm1 3h-2v5l4 2 .9-1.7-2.9-1.4V8Zm-7 3H3v2h3v-2Zm15 0h-3v2h3v-2Z"/></svg>
+    <span>任务</span>
+  </button>
+  <button class="tab" type="button" data-tab="edit">
+    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M9.64 7.64c.23-.5.36-1.05.36-1.64 0-2.21-1.79-4-4-4S2 3.79 2 6s1.79 4 4 4c.59 0 1.14-.13 1.64-.36L10 12l-2.36 2.36C7.14 14.13 6.59 14 6 14c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4c0-.59-.13-1.14-.36-1.64L12 14l7 7h3v-1L9.64 7.64zM6 8c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zm0 12c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zm6-7.5c-.28 0-.5-.22-.5-.5s.22-.5.5-.5.5.22.5.5-.22.5-.5.5zM19 3l-6 6 2 2 7-7V3h-3z"/></svg>
+    <span>剪辑</span>
+  </button>
+  <button class="tab" type="button" data-tab="compress">
+    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M11 2h2v7.17l2.59-2.58L17 8l-5 5-5-5 1.41-1.41L11 9.17V2ZM4 18h16v2H4v-2Zm0-4h16v2H4v-2Z"/></svg>
+    <span>压缩</span>
+  </button>
+  <button class="tab" type="button" data-tab="convert">
+    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3L21 9z"/></svg>
+    <span>格式转换器</span>
+  </button>
+  <button class="tab" type="button" data-tab="me">
+    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 2c-3.9 0-7 2.1-7 4.6V20h14v-1.4c0-2.5-3.1-4.6-7-4.6Z"/></svg>
+    <span>我的</span>
+  </button>
+</nav>
+
+<!-- 弹窗 -->
+<div id="modal" class="modal hidden">
+  <div class="sheet" id="sheet"></div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script src="hls.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
