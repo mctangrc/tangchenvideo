@@ -11,12 +11,14 @@ Windows 桌面视频下载工具，界面是一个独立窗口（WebView2），�
 - [v1.16.4 发布页](https://github.com/mctangrc/tangchenvideo/releases/tag/v1.16.4)
 - [全部版本](https://github.com/mctangrc/tangchenvideo/releases)
 
-| 文件 | 适用系统 | 说明 |
-| --- | --- | --- |
-| `视频聚合下载器-安装版-1.16.4.exe` | Windows 10 / 11 64 位 | 安装到 `%LOCALAPPDATA%\VideoHub`，带快捷方式和卸载 |
-| `视频聚合下载器-便携版-1.16.4.zip` | Windows 10 / 11 64 位 | 解压后双击 `VideoHub.exe` |
-| `视频聚合下载器-安装版-Win7-32位-1.16.4.exe` | Windows 7 / 8 32 位 | Win7 兼容版 |
-| `视频聚合下载器-便携版-Win7-32位-1.16.4.zip` | Windows 7 / 8 32 位 | Win7 兼容版 |
+| Release 附件 | 对应中文文件名 | 适用系统 | 说明 |
+| --- | --- | --- | --- |
+| [VideoHub-1.16.4-Setup-x64.exe](https://github.com/mctangrc/tangchenvideo/releases/download/v1.16.4/VideoHub-1.16.4-Setup-x64.exe) | 视频聚合下载器-安装版-1.16.4.exe | Windows 10 / 11 64 位 | 安装到 `%LOCALAPPDATA%\VideoHub`，带快捷方式和卸载 |
+| [VideoHub-1.16.4-Portable-x64.zip](https://github.com/mctangrc/tangchenvideo/releases/download/v1.16.4/VideoHub-1.16.4-Portable-x64.zip) | 视频聚合下载器-便携版-1.16.4.zip | Windows 10 / 11 64 位 | 解压后双击 `VideoHub.exe` |
+| [VideoHub-1.16.4-Setup-Win7-x86.exe](https://github.com/mctangrc/tangchenvideo/releases/download/v1.16.4/VideoHub-1.16.4-Setup-Win7-x86.exe) | 视频聚合下载器-安装版-Win7-32位-1.16.4.exe | Windows 7 / 8 32 位 | Win7 兼容版 |
+| [VideoHub-1.16.4-Portable-Win7-x86.zip](https://github.com/mctangrc/tangchenvideo/releases/download/v1.16.4/VideoHub-1.16.4-Portable-Win7-x86.zip) | 视频聚合下载器-便携版-Win7-32位-1.16.4.zip | Windows 7 / 8 32 位 | Win7 兼容版 |
+
+其他 Release 附件：[下载站完整包](https://github.com/mctangrc/tangchenvideo/releases/download/v1.16.4/VideoHub-1.16.4-DownloadSite.zip)、[源代码打包](https://github.com/mctangrc/tangchenvideo/releases/download/v1.16.4/VideoHub-1.16.4-Source.zip)。
 
 下载站源码在 [`下载站/`](下载站/)。
 
