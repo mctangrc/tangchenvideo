@@ -8,6 +8,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const { spawn } = require('child_process');
 const net = require('./lib/net');
 const sites = require('./lib/sites');
@@ -20,15 +21,22 @@ const APP_DIR = __dirname;
 const ROOT = path.dirname(APP_DIR);
 const WEB_DIR = path.join(APP_DIR, 'web');
 const CONFIG = path.join(net.appDataDir(), 'config.json');
-const UPDATE_SITE = (process.env.VIDEOHUB_UPDATE_URL || 'https://tangvidio.netlify.app').replace(/\/+$/, '');
-const UPDATE_URL_DEFAULT = 'https://wwawp.lanzouu.com/b01jtmhd7a';
-const UPDATE_PASSWORD_DEFAULT = 'i5k0';
-const VERSION = '1.16.4';
+// 更新信息统一从 GitHub Releases 获取（公开仓库只放安装包）
+const UPDATE_REPO = (process.env.VIDEOHUB_UPDATE_REPO || 'mctangrc/tangchenvideo').replace(/^\/+|\/+$/g, '');
+const UPDATE_API = (process.env.VIDEOHUB_UPDATE_API || (`https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=100`)).replace(/\/+$/, '');
+const UPDATE_PAGE = `https://github.com/${UPDATE_REPO}/releases`;
+const VERSION = '1.18.0';
+const UPDATE_DIR = path.join(net.appDataDir(), 'updates');
+const BROWSER_PID_FILE = path.join(net.appDataDir(), 'browser.pid');
+// 桌面壳启动 node 时会带 --no-open；Win7 兼容版由 launcher 启动后自己打开浏览器
+const SHELL_MODE = process.argv.includes('--no-open') ? 'webview' : 'browser';
 const NODE_MAJOR = parseInt((process.versions.node || '0').split('.')[0], 10) || 0;
 // 抖音搜索的签名库需要 Node 20+（Win7 兼容版用 Node 13，不支持）；
 // 小红书搜索走 bws 网页网关，不依赖签名库，Node 13 也能用。
 const PLATFORM_SEARCH = NODE_MAJOR >= 20;
 const XHS_SEARCH = true;
+// 底部导航样式：默认「浮岛让位」，其他样式可在「我的 → 外观」里切换
+const NAV_STYLES = ['stretch', 'island', 'line', 'lens', 'flip', 'orbit', 'bookmark', 'spotlight', 'dual', 'stream'];
 
 // ── 配置 ──
 function defaultSaveDir() {
@@ -41,7 +49,7 @@ function defaultSaveDir() {
 }
 let settings = { saveDir: defaultSaveDir(), concurrency: 3, biliCookie: '', douyinCookie: '', xhsCookie: '', proxy: '',
   theme: 'auto', accent: 'blue', autoOpenFolder: false, guideSeen: false,
-  bgImage: '', liquidGlass: true };
+  bgImage: '', liquidGlass: true, skippedUpdateVersion: '', navStyle: 'island' };
 try {
   const raw = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
   settings = { ...settings, ...raw };
@@ -66,8 +74,10 @@ function saveSettings(patch) {
   settings.concurrency = Math.max(1, Math.min(8, parseInt(settings.concurrency, 10) || 3));
   if (!['light', 'dark', 'auto'].includes(settings.theme)) settings.theme = 'auto';
   if (!['blue', 'purple', 'green', 'orange', 'pink'].includes(settings.accent)) settings.accent = 'blue';
+  if (!NAV_STYLES.includes(settings.navStyle)) settings.navStyle = 'island';
   settings.autoOpenFolder = !!settings.autoOpenFolder;
   settings.guideSeen = !!settings.guideSeen;
+  settings.skippedUpdateVersion = String(settings.skippedUpdateVersion || '');
   settings.bgImage = currentBgFile();
   settings.liquidGlass = settings.liquidGlass !== false;
   if (!settings.saveDir) settings.saveDir = defaultSaveDir();
@@ -460,7 +470,7 @@ async function fetchTextWithTimeout(url, timeoutMs) {
     const r = await fetch(url, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) VideoHub-UpdateCheck/1.0',
-        'Accept': 'application/json,text/html;q=0.9,*/*;q=0.8',
+        'Accept': 'application/vnd.github+json,application/json;q=0.9,text/html;q=0.8,*/*;q=0.7',
         'Cache-Control': 'no-cache',
       },
       signal: ctrl.signal,
@@ -474,45 +484,367 @@ async function fetchTextWithTimeout(url, timeoutMs) {
   }
 }
 
-async function getSiteUpdate() {
-  const base = UPDATE_SITE;
-  let latest = '';
-  let url = UPDATE_URL_DEFAULT;
-  let password = UPDATE_PASSWORD_DEFAULT;
+function releaseVersion(rel) {
+  return String((rel && rel.tag_name) || '').trim().replace(/^v/i, '');
+}
 
-  const j = await fetchTextWithTimeout(base + '/version.json?t=' + Date.now(), 6000);
-  if (j.ok && j.text) {
-    try {
-      const data = JSON.parse(j.text);
-      if (data && data.version) {
-        latest = String(data.version).trim();
-        if (data.url) url = String(data.url).trim();
-        if (data.password) password = String(data.password).trim();
-      }
-    } catch (_) {}
+function isInstalledApp() {
+  try { return fs.statSync(path.join(ROOT, 'uninstall.exe')).isFile(); } catch (_) { return false; }
+}
+
+function releaseAssetInfo(assets, name) {
+  const want = String(name || '').toLowerCase();
+  const a = (assets || []).find((x) => x && String(x.name || '').toLowerCase() === want);
+  if (!a) return null;
+  const url = String(a.browser_download_url || '');
+  if (!/^https?:\/\//i.test(url)) return null;
+  return {
+    name: String(a.name || ''),
+    url,
+    size: parseInt(a.size, 10) || 0,
+    digest: String(a.digest || '').replace(/^sha256:/i, '').trim(),
+  };
+}
+
+function releaseNotesText(body) {
+  let b = String(body || '').replace(/\r\n/g, '\n').trim();
+  const cut = b.search(/\n#{1,6}\s*下载附件(?=\s|$)/);
+  if (cut >= 0) b = b.slice(0, cut).trim();
+  if (b.length > 6000) b = b.slice(0, 6000) + '\n…';
+  return b;
+}
+
+async function getGithubUpdate() {
+  const r = await fetchTextWithTimeout(UPDATE_API + (UPDATE_API.includes('?') ? '&' : '?') + 't=' + Date.now(), 8000);
+  if (!r.ok || !r.text) return null;
+  let data;
+  try { data = JSON.parse(r.text); } catch (_) { return null; }
+  const list = Array.isArray(data) ? data : (data && typeof data === 'object' ? [data] : []);
+  const releases = list
+    .filter((x) => x && !x.draft && !x.prerelease && /^\d+(\.\d+){1,2}$/.test(releaseVersion(x)))
+    .sort((a, b) => compareVersions(releaseVersion(b), releaseVersion(a)));
+  if (!releases.length) return null;
+  const rel = releases[0];
+  const latest = releaseVersion(rel);
+  const assets = Array.isArray(rel.assets) ? rel.assets : [];
+  const isWin7 = process.arch === 'ia32' || process.arch === 'x86';
+  const suffix = isWin7 ? 'Win7-x86' : 'x64';
+  const setupAsset = releaseAssetInfo(assets, `VideoHub-${latest}-Setup-${suffix}.exe`);
+  const portableAsset = releaseAssetInfo(assets, `VideoHub-${latest}-Portable-${suffix}.zip`);
+  const installed = isInstalledApp();
+  let updateMode = installed ? 'setup' : 'portable';
+  let asset = updateMode === 'setup' ? setupAsset : portableAsset;
+  // 安装版缺少安装包时可退回到便携包；便携版不会自动改用安装版，避免把便携版装进系统目录
+  if (!asset && updateMode === 'setup' && portableAsset) {
+    updateMode = 'portable';
+    asset = portableAsset;
   }
+  const htmlUrl = /^https?:\/\//i.test(String(rel.html_url || '')) ? String(rel.html_url) : UPDATE_PAGE;
+  return {
+    latest,
+    url: htmlUrl,
+    releaseUrl: htmlUrl,
+    setupUrl: setupAsset ? setupAsset.url : '',
+    portableUrl: portableAsset ? portableAsset.url : '',
+    setupAsset,
+    portableAsset,
+    installed,
+    updateMode,
+    asset: asset || null,
+    canAutoUpdate: !!asset,
+    arch: isWin7 ? 'x86' : 'x64',
+    archLabel: isWin7 ? 'Win7 32 位' : 'Windows 64 位',
+    notes: releaseNotesText(rel.body),
+    releaseName: String(rel.name || '').trim(),
+    publishedAt: String(rel.published_at || ''),
+    source: 'github',
+    repo: UPDATE_REPO,
+  };
+}
 
-  if (!latest) {
-    const h = await fetchTextWithTimeout(base + '/?t=' + Date.now(), 6000);
-    if (h.ok && h.text) {
-      const meta = /<meta[^>]+name=["']app-version["'][^>]*content=["']([^"']+)["']/i.exec(h.text)
-        || /<meta[^>]+content=["']([^"']+)["'][^>]*name=["']app-version["']/i.exec(h.text);
-      if (meta) latest = meta[1].trim();
-      if (!latest) {
-        const vs = (h.text.match(/\bv(\d+\.\d+\.\d+)\b/g) || []).map((x) => x.slice(1));
-        if (vs.length) {
-          vs.sort(compareVersions);
-          latest = vs[vs.length - 1];
-        }
+async function fetchUpdateInfo() {
+  const info = await getGithubUpdate();
+  if (info) {
+    lastUpdateInfo = info;
+    lastUpdateAt = Date.now();
+  }
+  return info;
+}
+
+function updateDirFor(version) {
+  const v = String(version || '');
+  if (!/^\d+(\.\d+){1,2}$/.test(v)) return '';
+  return path.join(UPDATE_DIR, 'v' + v);
+}
+
+function updateFilePath(version, assetName) {
+  const dir = updateDirFor(version);
+  const name = String(assetName || '');
+  if (!dir || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.(?:exe|zip)$/i.test(name)) return '';
+  return path.join(dir, name);
+}
+
+function updatePayloadExists(info) {
+  if (!info || !info.asset) return '';
+  const file = updateFilePath(info.latest, info.asset.name);
+  if (!file) return '';
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile()) return '';
+    if (info.asset.size > 0 && st.size !== info.asset.size) return '';
+    return file;
+  } catch (_) { return ''; }
+}
+
+function updateFileReady(info) {
+  const file = updateFilePath(info.latest, info.asset && info.asset.name);
+  if (!file) return false;
+  try {
+    const st = fs.statSync(file);
+    return st.isFile() && (!info.asset.size || st.size === info.asset.size);
+  } catch (_) { return false; }
+}
+
+function rimrafSync(target) {
+  let st;
+  try { st = fs.lstatSync(target); } catch (_) { return; }
+  if (st.isDirectory()) {
+    let entries = [];
+    try { entries = fs.readdirSync(target); } catch (_) { return; }
+    for (const name of entries) rimrafSync(path.join(target, name));
+    try { fs.rmdirSync(target); } catch (_) {}
+  } else {
+    try { fs.unlinkSync(target); } catch (_) {}
+  }
+}
+
+function cleanupOldUpdates() {
+  try {
+    const names = fs.readdirSync(UPDATE_DIR);
+    for (const name of names) {
+      if (!/^v\d+(\.\d+){1,2}$/.test(name)) continue;
+      if (compareVersions(name.slice(1), VERSION) <= 0) rimrafSync(path.join(UPDATE_DIR, name));
+    }
+  } catch (_) {}
+}
+
+function updateSnapshot() {
+  const out = { ok: true, state: updateJob.state || 'idle' };
+  for (const k of ['version', 'assetName', 'assetType', 'total', 'received', 'percent', 'speed', 'error']) {
+    if (updateJob[k] !== undefined) out[k] = updateJob[k];
+  }
+  return out;
+}
+
+function writeChunk(ws, buf) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const onErr = (e) => { if (!done) { done = true; reject(e); } };
+    ws.once('error', onErr);
+    ws.write(buf, (err) => {
+      if (done) return;
+      done = true;
+      ws.removeListener('error', onErr);
+      if (err) reject(err); else resolve();
+    });
+  });
+}
+
+function closeStream(ws) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const onErr = (e) => { if (!done) { done = true; reject(e); } };
+    ws.once('error', onErr);
+    ws.end(() => {
+      if (done) return;
+      done = true;
+      ws.removeListener('error', onErr);
+      resolve();
+    });
+  });
+}
+
+async function runUpdateDownload(info, dest) {
+  const job = updateJob;
+  const tmp = dest + '.part';
+  try { fs.mkdirSync(path.dirname(dest), { recursive: true }); } catch (_) {}
+  try { fs.unlinkSync(tmp); } catch (_) {}
+  const ctrl = new AbortController();
+  updateAbort = ctrl;
+  const expected = info.asset.size || 0;
+  const digest = String(info.asset.digest || '').toLowerCase();
+  let stallTimer = null;
+  let ws = null;
+  const armStall = () => {
+    if (stallTimer) clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => {
+      job.stalled = true;
+      try { ctrl.abort(); } catch (_) {}
+    }, 90000);
+  };
+  try {
+    armStall();
+    const r = await fetch(info.asset.url, {
+      headers: { 'User-Agent': 'VideoHub-Updater/1.0', Accept: 'application/octet-stream' },
+      redirect: 'follow',
+      signal: ctrl.signal,
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const len = r.headers && typeof r.headers.get === 'function' ? parseInt(r.headers.get('content-length'), 10) : 0;
+    if (len > 0) job.total = len;
+    const reader = net.bodyReader(r);
+    if (!reader) throw new Error('no body');
+    ws = fs.createWriteStream(tmp);
+    ws.on('error', () => {});
+    const hash = crypto.createHash('sha256');
+    let received = 0;
+    for (;;) {
+      const step = await reader.read();
+      if (step.done) break;
+      if (job.canceled) throw new Error('canceled');
+      const buf = Buffer.isBuffer(step.value) ? step.value : Buffer.from(step.value);
+      if (!buf.length) continue;
+      hash.update(buf);
+      received += buf.length;
+      armStall();
+      await writeChunk(ws, buf);
+      job.received = received;
+      if (job.total > 0) job.percent = Math.min(99, Math.floor(received * 100 / job.total));
+      const now = Date.now();
+      if (!job._lastAt) { job._lastAt = now; job._lastDone = 0; }
+      if (now - job._lastAt >= 500) {
+        job.speed = Math.round((received - job._lastDone) * 1000 / Math.max(1, now - job._lastAt));
+        job._lastAt = now;
+        job._lastDone = received;
       }
     }
+    await closeStream(ws);
+    ws = null;
+    if (job.canceled) throw new Error('canceled');
+    if (expected > 0 && received !== expected) throw new Error('size');
+    const sha = hash.digest('hex');
+    if (digest && sha !== digest) throw new Error('digest');
+    try { fs.unlinkSync(dest); } catch (_) {}
+    fs.renameSync(tmp, dest);
+    if (job.canceled) {
+      try { fs.unlinkSync(dest); } catch (_) {}
+      updateJob = { state: 'canceled', version: info.latest, assetName: info.asset.name, assetType: info.updateMode, error: '' };
+      return;
+    }
+    updateJob = {
+      state: 'done', version: info.latest, assetName: info.asset.name, assetType: info.updateMode,
+      total: received, received, percent: 100, speed: 0, error: '', sha256: sha,
+      startedAt: job.startedAt || Date.now(), finishedAt: Date.now(),
+    };
+  } catch (e) {
+    if (ws) { try { ws.destroy(); } catch (_) {} }
+    try { fs.unlinkSync(tmp); } catch (_) {}
+    if (job.canceled) {
+      updateJob = { state: 'canceled', version: info.latest, assetName: info.asset.name, assetType: info.updateMode, error: '', total: job.total || 0, received: job.received || 0, percent: 0 };
+    } else if (job.stalled) {
+      updateJob = { state: 'error', version: info.latest, assetName: info.asset.name, assetType: info.updateMode, error: '下载超时，请检查网络后重试' };
+    } else {
+      const m = e && e.message ? e.message : '';
+      let msg = '下载更新失败，请检查网络后重试';
+      if (m === 'size') msg = '更新包大小不一致，请重试';
+      else if (m === 'digest') msg = '更新包校验失败，请重试';
+      else if (/^HTTP \d+/.test(m)) msg = '下载失败（' + m + '）';
+      updateJob = { state: 'error', version: info.latest, assetName: info.asset.name, assetType: info.updateMode, error: msg };
+    }
+  } finally {
+    if (stallTimer) clearTimeout(stallTimer);
+    if (updateAbort === ctrl) updateAbort = null;
   }
+}
 
-  if (!latest) return null;
-  latest = latest.replace(/^v/i, '');
-  if (!/^https?:\/\//i.test(url)) url = UPDATE_URL_DEFAULT;
-  if (!/^\d+(\.\d+){1,2}$/.test(latest)) return null;
-  return { latest, url, password };
+function beginUpdateDownload(info) {
+  if (restartingUpdate) throw new Error('正在安装更新');
+  if (updateJob.state === 'downloading') {
+    if (updateJob.version === info.latest) return updateJob;
+    throw new Error('已有更新正在下载');
+  }
+  const dest = updateFilePath(info.latest, info.asset && info.asset.name);
+  if (!dest) throw new Error('更新包名称无效');
+  if (updateFileReady(info)) {
+    try {
+      const st = fs.statSync(dest);
+      updateJob = {
+        state: 'done', version: info.latest, assetName: info.asset.name, assetType: info.updateMode,
+        total: st.size, received: st.size, percent: 100, speed: 0, error: '',
+        startedAt: Date.now(), finishedAt: Date.now(),
+      };
+    } catch (_) {
+      throw new Error('更新包不可用');
+    }
+    return updateJob;
+  }
+  updateJob = {
+    state: 'downloading', version: info.latest, assetName: info.asset.name, assetType: info.updateMode,
+    total: info.asset.size || 0, received: 0, percent: 0, speed: 0, error: '',
+    canceled: false, startedAt: Date.now(),
+  };
+  runUpdateDownload(info, dest).catch(() => {
+    if (updateJob.state === 'downloading') {
+      updateJob = {
+        state: 'error', version: info.latest, assetName: info.asset.name,
+        assetType: info.updateMode, error: '下载更新失败，请重试',
+      };
+    }
+  });
+  return updateJob;
+}
+
+function findPowerShell() {
+  const root = process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows';
+  const p = path.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  try { if (fs.statSync(p).isFile()) return p; } catch (_) {}
+  return 'powershell.exe';
+}
+
+async function launchUpdateInstaller(info) {
+  const file = updateFilePath(info.latest, info.asset && info.asset.name);
+  if (!file) throw new Error('更新包名称无效');
+  let st;
+  try { st = fs.statSync(file); } catch (_) { throw new Error('更新包尚未下载完成'); }
+  if (!st.isFile() || (info.asset.size > 0 && st.size !== info.asset.size)) throw new Error('更新包不完整，请重新下载');
+  const script = path.join(APP_DIR, 'lib', 'update-apply.ps1');
+  try { if (!fs.statSync(script).isFile()) throw new Error('missing'); } catch (_) { throw new Error('缺少更新脚本'); }
+  const dryRun = process.env.VIDEOHUB_UPDATE_DRY_RUN === '1';
+  if (process.platform !== 'win32' && !dryRun) throw new Error('当前系统不支持自动更新重启');
+  try { fs.mkdirSync(UPDATE_DIR, { recursive: true }); } catch (_) {}
+  const args = [
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script,
+    '-TargetDir', ROOT, '-Package', file, '-Mode', info.updateMode,
+    '-WaitPid', String(process.pid), '-Shell', SHELL_MODE,
+    '-LogFile', path.join(UPDATE_DIR, 'update.log'),
+  ];
+  if (SHELL_MODE === 'webview') args.push('-WrapperPid', String(process.ppid || 0));
+  else args.push('-BrowserPid', String(launchedBrowserPid || 0));
+  const ps = findPowerShell();
+  if (dryRun) return { dryRun: true, command: [ps].concat(args) };
+  let child;
+  try {
+    child = spawn(ps, args, { cwd: UPDATE_DIR, detached: true, stdio: 'ignore', windowsHide: true });
+  } catch (e) {
+    throw new Error('启动更新程序失败：' + (e && e.message ? e.message : e));
+  }
+  await new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (err) => {
+      if (settled) return;
+      settled = true;
+      child.removeListener('spawn', onSpawn);
+      child.removeListener('error', onErr);
+      if (err) reject(new Error('启动更新程序失败：' + (err.message || err)));
+      else resolve();
+    };
+    const onSpawn = () => done();
+    const onErr = (e) => done(e);
+    child.once('spawn', onSpawn);
+    child.once('error', onErr);
+  });
+  child.unref();
+  return { dryRun: false };
 }
 
 // ── HTTP ──
@@ -562,6 +894,12 @@ function bgImageExt(buf) {
 
 let lastSeen = Date.now();
 let lastBye = 0;
+let lastUpdateInfo = null;
+let lastUpdateAt = 0;
+let updateJob = { state: 'idle' };
+let updateAbort = null;
+let restartingUpdate = false;
+let launchedBrowserPid = 0;
 
 const server = http.createServer(async (req, res) => {
   lastSeen = Date.now();
@@ -668,6 +1006,7 @@ const server = http.createServer(async (req, res) => {
           accent: String(body.accent || settings.accent || 'blue'),
           autoOpenFolder: !!body.autoOpenFolder,
           liquidGlass: body.liquidGlass === undefined ? settings.liquidGlass : !!body.liquidGlass,
+          navStyle: NAV_STYLES.includes(body.navStyle) ? body.navStyle : (settings.navStyle || 'island'),
         });
         warmCookies();
         return sendJSON(res, { ok: true, saveDir: settings.saveDir });
@@ -1039,17 +1378,120 @@ const server = http.createServer(async (req, res) => {
         return sendJSON(res, { ok: true, items: editor.records() });
 
       case '/api/check-update': {
-        const info = await getSiteUpdate();
+        const info = await fetchUpdateInfo();
         if (!info) return sendJSON(res, { ok: false, error: '无法获取更新信息' });
+        const hasUpdate = compareVersions(info.latest, VERSION) > 0;
         return sendJSON(res, {
           ok: true,
           current: VERSION,
           latest: info.latest,
-          hasUpdate: compareVersions(info.latest, VERSION) > 0,
+          hasUpdate,
           url: info.url,
-          password: info.password,
-          site: UPDATE_SITE,
+          releaseUrl: info.releaseUrl,
+          setupUrl: info.setupUrl,
+          portableUrl: info.portableUrl,
+          arch: info.arch,
+          archLabel: info.archLabel,
+          notes: info.notes,
+          releaseName: info.releaseName,
+          publishedAt: info.publishedAt,
+          installed: !!info.installed,
+          updateMode: info.updateMode,
+          canAutoUpdate: hasUpdate && !!info.asset,
+          assetName: info.asset ? info.asset.name : '',
+          assetSize: info.asset ? info.asset.size : 0,
+          skipped: String(settings.skippedUpdateVersion || '') === info.latest,
+          downloaded: hasUpdate && updateFileReady(info),
+          update: updateSnapshot(),
+          source: info.source,
+          site: `https://github.com/${UPDATE_REPO}`,
         });
+      }
+
+      case '/api/update/status':
+        return sendJSON(res, updateSnapshot());
+
+      case '/api/update/start': {
+        const body = await readBody(req);
+        const version = String(body.version || '').trim();
+        let info = (lastUpdateInfo && Date.now() - lastUpdateAt < 300000 &&
+          (!version || lastUpdateInfo.latest === version)) ? lastUpdateInfo : null;
+        if (!info || info.latest !== version) info = await fetchUpdateInfo();
+        if (!info) return sendJSON(res, { ok: false, error: '无法获取更新信息' });
+        if (version && info.latest !== version) {
+          return sendJSON(res, { ok: false, error: '发现更新的版本，请重新检查更新' });
+        }
+        if (compareVersions(info.latest, VERSION) <= 0) {
+          return sendJSON(res, { ok: false, error: '当前版本已是最新版本' });
+        }
+        if (!info.asset) {
+          return sendJSON(res, { ok: false, error: '当前发布没有可直接更新的安装包，请打开下载页手动下载' });
+        }
+        try {
+          beginUpdateDownload(info);
+        } catch (e) {
+          return sendJSON(res, { ok: false, error: e && e.message ? e.message : String(e) });
+        }
+        return sendJSON(res, {
+          ...updateSnapshot(),
+          latest: info.latest,
+          notes: info.notes,
+          releaseName: info.releaseName,
+          publishedAt: info.publishedAt,
+          updateMode: info.updateMode,
+        });
+      }
+
+      case '/api/update/cancel': {
+        const job = updateJob;
+        if (job.state === 'downloading') {
+          job.canceled = true;
+          job.state = 'canceled';
+          job.error = '';
+          try { if (updateAbort) updateAbort.abort(); } catch (_) {}
+        }
+        return sendJSON(res, updateSnapshot());
+      }
+
+      case '/api/update/skip': {
+        const body = await readBody(req);
+        const version = String(body.version || '').trim();
+        if (!/^\d+(\.\d+){1,2}$/.test(version)) {
+          return sendJSON(res, { ok: false, error: '版本号不正确' });
+        }
+        saveSettings({ skippedUpdateVersion: version });
+        return sendJSON(res, { ok: true, skippedUpdateVersion: version });
+      }
+
+      case '/api/update/restart': {
+        const body = await readBody(req);
+        if (restartingUpdate) return sendJSON(res, { ok: false, error: '正在安装更新' });
+        const version = String(body.version || '').trim();
+        let info = (lastUpdateInfo && Date.now() - lastUpdateAt < 300000 &&
+          (!version || lastUpdateInfo.latest === version)) ? lastUpdateInfo : null;
+        if (!info || info.latest !== version) info = await fetchUpdateInfo();
+        if (!info) return sendJSON(res, { ok: false, error: '无法获取更新信息' });
+        if (version && info.latest !== version) {
+          return sendJSON(res, { ok: false, error: '发现更新的版本，请重新检查更新' });
+        }
+        if (compareVersions(info.latest, VERSION) <= 0) {
+          return sendJSON(res, { ok: false, error: '当前版本已是最新版本' });
+        }
+        if (!info.asset) return sendJSON(res, { ok: false, error: '当前发布没有可用的更新包' });
+        if (!updateFileReady(info)) return sendJSON(res, { ok: false, error: '更新包尚未下载完成' });
+        restartingUpdate = true;
+        try {
+          const r = await launchUpdateInstaller(info);
+          sendJSON(res, {
+            ok: true, dryRun: !!r.dryRun, command: r.command || null, version: info.latest,
+          });
+          if (!r.dryRun) setTimeout(() => process.exit(0), 600);
+          else restartingUpdate = false;
+          return;
+        } catch (e) {
+          restartingUpdate = false;
+          return sendJSON(res, { ok: false, error: e && e.message ? e.message : String(e) });
+        }
       }
 
       case '/api/uninstall': {
@@ -1295,7 +1737,18 @@ function openBrowser(url) {
     const app = findBrowserApp();
     if (app) {
       try {
-        const child = spawn(app, ['--app=' + url, '--window-size=1200,820'], { detached: true, stdio: 'ignore' });
+        // 独立配置目录：既不影响用户日常浏览器，也方便更新重启时只关闭本程序的窗口
+        const profileDir = path.join(net.appDataDir(), 'browser-profile');
+        try { fs.mkdirSync(profileDir, { recursive: true }); } catch (_) {}
+        const child = spawn(app, [
+          '--app=' + url, '--window-size=1200,820',
+          '--user-data-dir=' + profileDir,
+          '--no-first-run', '--no-default-browser-check',
+        ], { detached: true, stdio: 'ignore' });
+        launchedBrowserPid = child.pid || 0;
+        if (launchedBrowserPid) {
+          try { fs.writeFileSync(BROWSER_PID_FILE, String(launchedBrowserPid)); } catch (_) {}
+        }
         child.on('error', () => {});
         child.unref();
         return;
@@ -1324,6 +1777,7 @@ function listen(port) {
     server.listen(port || 0, '127.0.0.1', () => {
       const p = server.address().port;
       console.log(`VideoHub ${VERSION} 已启动：http://127.0.0.1:${p}/`);
+      cleanupOldUpdates();
       warmCookies();
       resolve(p);
     });

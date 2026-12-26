@@ -2,7 +2,7 @@ Unicode true
 !include "MUI2.nsh"
 
 Name "视频聚合下载器 (Win7 32位兼容版)"
-OutFile "视频聚合下载器-安装版-Win7-32位-1.16.4.exe"
+OutFile "视频聚合下载器-安装版-Win7-32位-1.18.0.exe"
 InstallDir "$LOCALAPPDATA\VideoHub-Win7"
 InstallDirRegKey HKCU "Software\VideoHub-Win7" "InstallDir"
 RequestExecutionLevel user

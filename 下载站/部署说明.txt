@@ -12,12 +12,22 @@
   也可以直接拖到 Netlify Drop；不需要后端。
 
 版本文件：
-  version.json 里写着当前最新版本号、网盘地址和密码。
-  程序每次启动会读取 https://tangvidio.netlify.app/version.json；
-  以后发新版，只要把这里的 version 改大（例如 1.17.0）并重新上传网站即可。
+  version.json 里写着当前最新版本号、下载地址和密码。
+  从 1.16.5 开始，程序每次启动改为直接读取 GitHub Releases：
+  https://api.github.com/repos/mctangrc/tangchenvideo/releases
+  所以新版本必须发布到 GitHub Releases，程序才能检测到。
+  1.17.0 起内置更新下载、进度条、后台下载和重启安装，1.18.0 的安装包必须包含
+  app/lib/update-apply.ps1，Release 附件名称保持
+  VideoHub-版本-Setup-x64.exe / Portable-x64.zip / Setup-Win7-x86.exe / Portable-Win7-x86.zip。
+  这里保留 version.json 是为了兼容 1.16.4 及更早版本：
+  它们仍会读取 https://tangvidio.netlify.app/version.json，
+  读到新版本后会跳转到 version.json 里的 GitHub 地址。
   index.html 里的 meta app-version 也会被读取，作为备用。
 
 下载按钮：
-  点「立即下载」弹出密码框，显示「请复制密码：i5k0」，
-  「复制密码」点击后变成「已复制」，点「跳转」打开：
+  点「立即下载」先选择下载方式：
+  「蓝奏云」会再提示「请复制密码：i5k0」，「复制密码」点击后变成「已复制」，
+  点「跳转」打开：
   https://wwawp.lanzouu.com/b01jtmhd7a
+  「GitHub」免密码，直接打开项目仓库：
+  https://github.com/mctangrc/tangchenvideo

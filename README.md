@@ -2,23 +2,21 @@
 
 Windows 桌面视频下载工具，界面是一个独立窗口（WebView2），运行环境、ffmpeg、yt-dlp 都已打包，不需要额外安装 Java、Python 或 ffmpeg。
 
-当前版本：**v1.16.4**（支持 Windows 10 / 11 64 位，以及 Windows 7 32 位兼容版）。
+当前版本：**v1.18.0**（支持 Windows 10 / 11 64 位，以及 Windows 7 32 位兼容版）。
 
 ## 下载
 
 安装包和便携包体积较大，统一放在 GitHub Releases：
 
-- [v1.16.4 发布页](https://github.com/mctangrc/tangchenvideo/releases/tag/v1.16.4)
+- [v1.18.0 发布页](https://github.com/mctangrc/tangchenvideo/releases/tag/v1.18.0)
 - [全部版本](https://github.com/mctangrc/tangchenvideo/releases)
 
 | Release 附件 | 对应中文文件名 | 适用系统 | 说明 |
 | --- | --- | --- | --- |
-| [VideoHub-1.16.4-Setup-x64.exe](https://github.com/mctangrc/tangchenvideo/releases/download/v1.16.4/VideoHub-1.16.4-Setup-x64.exe) | 视频聚合下载器-安装版-1.16.4.exe | Windows 10 / 11 64 位 | 安装到 `%LOCALAPPDATA%\VideoHub`，带快捷方式和卸载 |
-| [VideoHub-1.16.4-Portable-x64.zip](https://github.com/mctangrc/tangchenvideo/releases/download/v1.16.4/VideoHub-1.16.4-Portable-x64.zip) | 视频聚合下载器-便携版-1.16.4.zip | Windows 10 / 11 64 位 | 解压后双击 `VideoHub.exe` |
-| [VideoHub-1.16.4-Setup-Win7-x86.exe](https://github.com/mctangrc/tangchenvideo/releases/download/v1.16.4/VideoHub-1.16.4-Setup-Win7-x86.exe) | 视频聚合下载器-安装版-Win7-32位-1.16.4.exe | Windows 7 / 8 32 位 | Win7 兼容版 |
-| [VideoHub-1.16.4-Portable-Win7-x86.zip](https://github.com/mctangrc/tangchenvideo/releases/download/v1.16.4/VideoHub-1.16.4-Portable-Win7-x86.zip) | 视频聚合下载器-便携版-Win7-32位-1.16.4.zip | Windows 7 / 8 32 位 | Win7 兼容版 |
-
-其他 Release 附件：[下载站完整包](https://github.com/mctangrc/tangchenvideo/releases/download/v1.16.4/VideoHub-1.16.4-DownloadSite.zip)、[源代码打包](https://github.com/mctangrc/tangchenvideo/releases/download/v1.16.4/VideoHub-1.16.4-Source.zip)。
+| [VideoHub-1.18.0-Setup-x64.exe](https://github.com/mctangrc/tangchenvideo/releases/download/v1.18.0/VideoHub-1.18.0-Setup-x64.exe) | 视频聚合下载器-安装版-1.18.0.exe | Windows 10 / 11 64 位 | 安装到 `%LOCALAPPDATA%\VideoHub`，带快捷方式和卸载 |
+| [VideoHub-1.18.0-Portable-x64.zip](https://github.com/mctangrc/tangchenvideo/releases/download/v1.18.0/VideoHub-1.18.0-Portable-x64.zip) | 视频聚合下载器-便携版-1.18.0.zip | Windows 10 / 11 64 位 | 解压后双击 `VideoHub.exe` |
+| [VideoHub-1.18.0-Setup-Win7-x86.exe](https://github.com/mctangrc/tangchenvideo/releases/download/v1.18.0/VideoHub-1.18.0-Setup-Win7-x86.exe) | 视频聚合下载器-安装版-Win7-32位-1.18.0.exe | Windows 7 / 8 32 位 | Win7 兼容版 |
+| [VideoHub-1.18.0-Portable-Win7-x86.zip](https://github.com/mctangrc/tangchenvideo/releases/download/v1.18.0/VideoHub-1.18.0-Portable-Win7-x86.zip) | 视频聚合下载器-便携版-Win7-32位-1.18.0.zip | Windows 7 / 8 32 位 | Win7 兼容版 |
 
 下载站源码在 [`下载站/`](下载站/)。
 
@@ -32,7 +30,8 @@ Windows 桌面视频下载工具，界面是一个独立窗口（WebView2），�
 - **剪辑与压缩**：简单的视频剪辑、压缩工具。
 - **格式转换器**：从电脑导入文件，自动识别可转换格式，可选择另存或覆盖原文件。
 - **外观设置**：浅色 / 深色 / 自动主题、强调色；支持导入 PNG / JPG 背景图片，并提供默认开启的「液态玻璃」半透明效果。
-- **更新检测**：启动时从下载站读取版本信息，有新版会弹窗提示。
+- **10 种底部导航**：默认「浮岛让位」悬浮导航，在「我的 → 外观」可切换伸缩标签、浮岛让位、弹线落点、磨砂透镜、翻面选中、环轨居中、抽屉书签、聚光追踪、双岛开合、星流相连；页面内容与提示自动让位。
+- **内置更新**：启动时从 GitHub Releases 读取最新版本和更新内容；弹窗可选择「跳过该版本」或「更新」，下载时显示进度，支持后台下载，完成后可立即重启安装（也可稍后重启）。旧版 1.16.5 及更早版本仍只有旧的手动下载弹窗。
 
 ## 支持的平台
 
@@ -55,7 +54,8 @@ src/                  Windows 客户端源码
   launcher.c          Win7 32 位启动器
   res.rc              版本资源
   setup*.nsi          NSIS 安装脚本
-  setup1164.nsi       1.16.4 安装脚本
+  setup1180.nsi       1.18.0 安装脚本
+  setup1170.nsi       1.17.0 安装脚本（保留）
 下载站/               新版下载站静态站点
 网站/                 旧版官网（保留，不再更新）
 android/              Android 核心版源码
@@ -80,11 +80,12 @@ node src/app/server.js --port=8080
 
 1. 用 MinGW-w64 编译 `src/webview2.cpp`（x64）和 `src/launcher.c`（Win7 32 位）。
 2. 把 `src/app/`、`使用说明.txt`、`先看这里.txt`、启动器和运行库放进 `VideoHub/`。
-3. 生成便携版 zip，或用 `makensis` 执行 `src/setup1164.nsi` 和 `src/setupwin7.nsi` 生成安装版。
-4. 源码和文档提交到 Git；安装包作为 Release 附件上传（单个文件建议不超过 2GB，Git 仓库不放二进制包）。
+3. 生成便携版 zip，或用 `makensis` 执行 `src/setup1170.nsi` 和 `src/setupwin7.nsi` 生成安装版。
+4. 安装包作为 Release 附件上传（单个文件建议不超过 2GB）；源代码、下载站和旧官网不提交到公开仓库。
 
 ## 说明
 
 - 源码里的 `package.json` 目前没有声明 `dependencies`，以实际随仓库提供的 `node_modules` 为准。
 - 本项目代码作者为 VideoHub；仓库暂未附带开源许可证文件。
 - 发布新版本时请同步更新 `下载站/` 和 `src/app/server.js` 中的 `VERSION`。
+- 公开 GitHub 仓库只保留下载说明和 Release 安装包；源代码、下载站、旧官网不公开。

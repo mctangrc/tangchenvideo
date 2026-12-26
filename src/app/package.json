@@ -1,7 +1,7 @@
 {
   "name": "videohub",
   "productName": "视频聚合下载器",
-  "version": "1.16.4",
+  "version": "1.18.0",
   "description": "视频聚合下载器 · Windows 桌面应用",
   "main": "main.js",
   "private": true,

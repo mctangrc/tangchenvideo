@@ -6,19 +6,48 @@
   const closeBtn = document.getElementById('dlClose');
   const copyBtn = document.getElementById('copyPw');
   const hint = document.getElementById('dlHint');
+  const title = document.getElementById('dlTitle');
+  const chooseStep = document.getElementById('dlChoose');
+  const lanzouStep = document.getElementById('dlLanzou');
+  const chooseLanzou = document.getElementById('chooseLanzou');
+  const backToChoose = document.getElementById('backToChoose');
   const PASSWORD = 'i5k0';
   let lastFocus = null;
   let copyTimer = 0;
 
-  function openModal(e) {
-    if (e) e.preventDefault();
-    lastFocus = document.activeElement;
-    modal.hidden = false;
-    document.documentElement.style.overflow = 'hidden';
+  function resetCopy() {
+    clearTimeout(copyTimer);
+    copyBtn.textContent = '复制密码';
+    copyBtn.classList.remove('copied');
+    hint.textContent = '复制密码后点「跳转」打开蓝奏云，粘贴密码即可下载。';
+  }
+
+  function showChoose() {
+    resetCopy();
+    title.textContent = '选择下载方式';
+    chooseStep.hidden = false;
+    lanzouStep.hidden = true;
+  }
+
+  function showLanzou() {
+    resetCopy();
+    title.textContent = '蓝奏云下载';
+    chooseStep.hidden = true;
+    lanzouStep.hidden = false;
     setTimeout(() => { try { copyBtn.focus(); } catch (_) {} }, 30);
   }
 
+  function openModal(e) {
+    if (e) e.preventDefault();
+    lastFocus = document.activeElement;
+    showChoose();
+    modal.hidden = false;
+    document.documentElement.style.overflow = 'hidden';
+    setTimeout(() => { try { chooseLanzou.focus(); } catch (_) {} }, 30);
+  }
+
   function closeModal() {
+    resetCopy();
     modal.hidden = true;
     document.documentElement.style.overflow = '';
     if (lastFocus && lastFocus.focus) {
@@ -28,6 +57,11 @@
 
   document.querySelectorAll('[data-download]').forEach((a) => {
     a.addEventListener('click', openModal);
+  });
+  chooseLanzou.addEventListener('click', showLanzou);
+  backToChoose.addEventListener('click', () => {
+    showChoose();
+    chooseLanzou.focus();
   });
   closeBtn.addEventListener('click', closeModal);
   modal.addEventListener('click', (e) => {
@@ -40,12 +74,12 @@
   function showCopied() {
     copyBtn.textContent = '已复制';
     copyBtn.classList.add('copied');
-    hint.textContent = '已复制密码，点「跳转」打开网盘并粘贴密码。';
+    hint.textContent = '已复制密码，点「跳转」打开蓝奏云并粘贴密码。';
     clearTimeout(copyTimer);
     copyTimer = setTimeout(() => {
       copyBtn.textContent = '复制密码';
       copyBtn.classList.remove('copied');
-      hint.textContent = '打开蓝奏云后粘贴密码即可下载；安装版 .exe 与便携版 .zip 都在里面。';
+      hint.textContent = '复制密码后点「跳转」打开蓝奏云，粘贴密码即可下载。';
     }, 4000);
   }
 

@@ -14,13 +14,15 @@
     statLeft: $('statLeft'), statRight: $('statRight'),
     modal: $('modal'), sheet: $('sheet'), toast: $('toast'), ver: $('ver'),
     pages: { videos: $('page-videos'), tasks: $('page-tasks'), edit: $('page-edit'), compress: $('page-compress'), convert: $('page-convert'), me: $('page-me') },
-    tabs: Array.from(document.querySelectorAll('.tab')),
+    tabs: Array.from(document.querySelectorAll('.tab')), tabbar: document.querySelector('.tabbar'),
+    tabMarker: document.querySelector('.tab-marker'), navStyleRow: $('navStyleRow'),
     sDir: $('sDir'), sConc: $('sConc'), sBili: $('sBili'), sDy: $('sDy'), sXhs: $('sXhs'),
     sProxy: $('sProxy'), sAutoOpen: $('sAutoOpen'), themeSeg: $('themeSeg'), accentRow: $('accentRow'),
     sLiquidGlass: $('sLiquidGlass'), liquidGlassRow: $('liquidGlassRow'),
     bgName: $('bgName'), btnBgPick: $('btnBgPick'), btnBgClear: $('btnBgClear'), bgFile: $('bgFile'),
     btnPickDir: $('btnPickDir'), btnOpenDir: $('btnOpenDir'), okS: $('okS'), cancelS: $('cancelS'), meSave: document.querySelector('.me-save'),
     btnUninstall: $('btnUninstall'), btnCheckUpdate: $('btnCheckUpdate'),
+    updateRow: $('updateRow'), updateText: $('updateText'), btnUpdateRow: $('btnUpdateRow'),
     btnLoginBili: $('btnLoginBili'), btnLoginDouyin: $('btnLoginDouyin'), btnLoginXhs: $('btnLoginXhs'),
     biliCookieTip: $('biliCookieTip'), douyinCookieTip: $('douyinCookieTip'), xhsCookieTip: $('xhsCookieTip'),
     btnPickConvert: $('btnPickConvert'), convertTip: $('convertTip'),
@@ -88,8 +90,18 @@
   let edDraftQueue = Promise.resolve();
   let edDraftLoadStarted = false;
   const ACCENTS = ['blue', 'purple', 'green', 'orange', 'pink'];
+  // 底部导航样式：与视频中的 10 种样式对应，默认第 2 种「浮岛让位」
+  const NAV_STYLE_OPTIONS = [
+    ['stretch', '伸缩标签'], ['island', '浮岛让位', '默认'], ['line', '弹线落点'],
+    ['lens', '磨砂透镜'], ['flip', '翻面选中'], ['orbit', '环轨居中'],
+    ['bookmark', '抽屉书签'], ['spotlight', '聚光追踪'], ['dual', '双岛开合'],
+    ['stream', '星流相连'],
+  ];
+  const NAV_STYLES = NAV_STYLE_OPTIONS.map((o) => o[0]);
   let currentTheme = 'auto';
   let currentAccent = 'blue';
+  let currentNavStyle = 'island';
+  let navMarkerTimer = 0;
   let settingsBaseline = null;
   // 背景图片（保存后的文件名）与待保存的导入 / 移除操作
   let savedBgImage = '';
@@ -97,6 +109,12 @@
   let pendingBg = null;
   let pendingBgUrl = '';
   let bgStamp = Date.now();
+
+  el.navStyleRow.innerHTML = NAV_STYLE_OPTIONS.map(([id, name, badge]) => `
+    <button type="button" class="nav-option" data-nav-style="${id}" aria-pressed="false">
+      <span class="nav-mini" aria-hidden="true"><i></i><i></i><i class="on"></i><i></i><i></i></span>
+      <span class="nav-option-name">${name}${badge ? `<em>${badge}</em>` : ''}</span>
+    </button>`).join('');
 
   // ── 基础 ──
   const api = async (path, body) => {
@@ -175,6 +193,39 @@
     applyAppearance(currentTheme, currentAccent);
     updateSettingsDirty();
   }
+  const normalizeNavStyle = (style) => (NAV_STYLES.includes(style) ? style : 'island');
+  // 把导航指示器的位置算成像素，供各样式的高亮 / 落入线 / 环轨使用
+  function positionMarker() {
+    if (!el.tabbar) return;
+    const active = el.tabs.find((t) => t.classList.contains('on'));
+    if (!active) return;
+    const bar = el.tabbar.getBoundingClientRect();
+    const tab = active.getBoundingClientRect();
+    const x = tab.left - bar.left - el.tabbar.clientLeft;
+    const w = tab.width;
+    el.tabbar.style.setProperty('--mk-x', x.toFixed(2) + 'px');
+    el.tabbar.style.setProperty('--mk-w', w.toFixed(2) + 'px');
+    el.tabbar.style.setProperty('--mk-cx', (x + w / 2).toFixed(2) + 'px');
+  }
+  function applyNavStyle(style) {
+    const s = normalizeNavStyle(style);
+    document.documentElement.dataset.navStyle = s;
+    if (el.navStyleRow) {
+      el.navStyleRow.querySelectorAll('[data-nav-style]').forEach((b) => {
+        const on = b.dataset.navStyle === s;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    }
+    clearTimeout(navMarkerTimer);
+    requestAnimationFrame(positionMarker);
+    navMarkerTimer = setTimeout(positionMarker, 380);
+  }
+  function previewNavStyle(style) {
+    currentNavStyle = normalizeNavStyle(style);
+    applyNavStyle(currentNavStyle);
+    updateSettingsDirty();
+  }
 
   function discardPendingBg() {
     if (pendingBgUrl) {
@@ -232,6 +283,7 @@
       autoOpenFolder: !!el.sAutoOpen.checked,
       theme: currentTheme,
       accent: currentAccent,
+      navStyle: currentNavStyle,
       bgImage: pendingBg ? ('new:' + pendingBg.name) : (bgRemoved ? '' : (savedBgImage ? 'saved:' + savedBgImage : '')),
       liquidGlass: !!el.sLiquidGlass.checked,
     };
@@ -671,6 +723,11 @@
   function closeSheet() {
     el.modal.classList.add('hidden');
     el.sheet.innerHTML = '';
+    if (updateSheetOpen) {
+      updateSheetOpen = false;
+      updateSheetMode = '';
+    }
+    maybeShowPendingUpdate();
   }
   el.modal.addEventListener('click', (e) => {
     if (e.target === el.modal) closeSheet();
@@ -852,6 +909,7 @@
     el.guide.classList.add('hidden');
     markGuideSeen();
     try { if (guideLastFocus && guideLastFocus.focus) guideLastFocus.focus(); } catch (_) {}
+    maybeShowPendingUpdate();
   }
 
   function stepGuide(delta) {
@@ -908,12 +966,14 @@
       el.sAutoOpen.checked = !!s.autoOpenFolder;
       currentTheme = ['light', 'dark', 'auto'].includes(s.theme) ? s.theme : 'auto';
       currentAccent = ACCENTS.includes(s.accent) ? s.accent : 'blue';
+      currentNavStyle = normalizeNavStyle(s.navStyle);
       savedBgImage = s.bgImage || '';
       bgStamp = Date.now();
       bgRemoved = false;
       discardPendingBg();
       el.sLiquidGlass.checked = s.liquidGlass !== false;
       applyAppearance(currentTheme, currentAccent);
+      applyNavStyle(currentNavStyle);
       applyBackground();
       settingsBaseline = readSettingsForm();
       updateSettingsDirty();
@@ -955,6 +1015,7 @@
         proxy: el.sProxy.value.trim(),
         theme: currentTheme,
         accent: currentAccent,
+        navStyle: currentNavStyle,
         autoOpenFolder: el.sAutoOpen.checked,
         liquidGlass: !!el.sLiquidGlass.checked,
       });
@@ -979,10 +1040,12 @@
     el.sAutoOpen.checked = b.autoOpenFolder;
     currentTheme = b.theme;
     currentAccent = b.accent;
+    currentNavStyle = normalizeNavStyle(b.navStyle);
     discardPendingBg();
     bgRemoved = false;
     el.sLiquidGlass.checked = b.liquidGlass !== false;
     applyAppearance(currentTheme, currentAccent);
+    applyNavStyle(currentNavStyle);
     applyBackground();
     updateSettingsDirty();
     toast('已取消更改');
@@ -1007,71 +1070,491 @@
   }
 
   // ── 检查更新 ──
-  function copyText(text) {
-    return new Promise((resolve) => {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(() => resolve(true), () => resolve(false));
-        return;
+  let updateInfo = null;
+  let updatePollTimer = 0;
+  let updatePollBusy = false;
+  let updatePollEpoch = 0;
+  let updateSheetOpen = false;
+  let updateSheetMode = '';
+  let updatePending = null;
+  let updateDismissed = false;
+  let updateRestarting = false;
+  let updateStarting = false;
+  let updateErrorText = '';
+
+  const updateInline = (s) => esc(String(s == null ? '' : s))
+    .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, t, u) =>
+      `<a href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`);
+
+  function updateNotesHtml(text) {
+    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    let html = '';
+    let inList = false;
+    let inCode = false;
+    const closeList = () => { if (inList) { html += '</div>'; inList = false; } };
+    for (const raw of lines) {
+      if (/^\s*```/.test(raw)) {
+        closeList();
+        inCode = !inCode;
+        continue;
       }
-      resolve(false);
-    });
+      if (inCode) {
+        html += `<div class="p"><code>${esc(raw)}</code></div>`;
+        continue;
+      }
+      const line = raw.replace(/\s+$/, '');
+      if (!line.trim()) { closeList(); continue; }
+      const h = line.match(/^(#{1,6})\s+(.+)$/);
+      if (h) {
+        closeList();
+        html += `<div class="h">${updateInline(h[2])}</div>`;
+        continue;
+      }
+      const li = line.match(/^\s*(?:[-*+]|\d+\.)\s+(.+)$/);
+      if (li) {
+        if (!inList) { html += '<div class="list">'; inList = true; }
+        html += `<div class="li">${updateInline(li[1])}</div>`;
+        continue;
+      }
+      if (/^\s*[-*_]{3,}\s*$/.test(line)) { closeList(); continue; }
+      closeList();
+      html += `<div class="p">${updateInline(line.replace(/^>\s?/, ''))}</div>`;
+    }
+    closeList();
+    return html || '<div class="p">该版本没有附带更新说明。</div>';
   }
 
-  function legacyCopy(text) {
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.left = '-9999px';
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      const ok = document.execCommand('copy');
-      ta.remove();
-      return ok;
-    } catch (_) { return false; }
+  function updateDateText(v) {
+    if (!v) return '';
+    const d = new Date(v);
+    if (isNaN(d.getTime())) return '';
+    const p = (x) => String(x).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
   }
 
-  function showUpdate(info) {
-    if (!el.modal.classList.contains('hidden')) {
-      setTimeout(() => showUpdate(info), 2500);
+  const updateArchLabel = (info) =>
+    String(info.archLabel || (info.arch === 'x86' ? 'Win7 32 位' : 'Windows 64 位'));
+  const updatePkgLabel = (info) => info.updateMode === 'portable' ? '便携版' : '安装版';
+  const updateReleaseUrl = (info) => /^https?:\/\//i.test(info.releaseUrl || info.url || '')
+    ? (info.releaseUrl || info.url)
+    : 'https://github.com/mctangrc/tangchenvideo/releases';
+  const updateSheetHead = (info, title) =>
+    `<div class="sheet-head"><b>${esc(title)} v${esc(info.latest)}</b>
+      <small>当前 v${esc(info.current)} → 最新 v${esc(info.latest)}${info.assetSize ? ' · ' + esc(fmtSize(info.assetSize)) : ''}</small></div>`;
+
+  function updateProgressUI(u) {
+    const fill = $('updFill');
+    if (!fill) return;
+    const total = Number(u.total) || 0;
+    const received = Number(u.received) || 0;
+    const hasTotal = total > 0;
+    const pct = hasTotal ? Math.max(0, Math.min(100, Math.round(received / total * 100))) : 0;
+    fill.style.width = hasTotal ? pct + '%' : '';
+    const bar = $('updBar');
+    if (bar) bar.classList.toggle('indeterminate', !hasTotal);
+    const pctEl = $('updPct');
+    if (pctEl) pctEl.textContent = hasTotal ? pct + '%' : '下载中';
+    const sizeEl = $('updSize');
+    if (sizeEl) sizeEl.textContent = (received > 0 ? fmtSize(received) : '') +
+      (hasTotal ? ' / ' + fmtSize(total) : '');
+    const speedEl = $('updSpeed');
+    if (speedEl) speedEl.textContent = u.speed
+      ? '速度 ' + fmtSpeed(u.speed)
+      : (hasTotal && received > 0 ? '正在下载…' : '正在连接…');
+  }
+
+  function updateUpdateRow() {
+    if (!el.updateRow) return;
+    const info = updateInfo;
+    let show = false;
+    let text = '';
+    if (info && info.hasUpdate) {
+      const u = info.update || {};
+      if (u.state === 'downloading') {
+        show = true;
+        const pct = u.total > 0 ? Math.min(100, Math.round((u.received || 0) / u.total * 100)) : -1;
+        text = `正在下载 v${info.latest}` + (pct >= 0 ? ` · ${pct}%` : '');
+      } else if (info.downloaded || u.state === 'done') {
+        show = true;
+        text = `v${info.latest} 已下载，待重启`;
+      } else if (u.state === 'error') {
+        show = true;
+        text = `v${info.latest} 下载失败`;
+      } else if (!info.skipped) {
+        show = true;
+        text = `发现新版本 v${info.latest}`;
+      }
+    }
+    el.updateRow.classList.toggle('hidden', !show);
+    if (show) {
+      el.updateText.textContent = text;
+      el.btnUpdateRow.textContent = '查看';
+    }
+  }
+
+  function bindUpdateSheet(mode) {
+    if (mode === 'prompt') {
+      const skip = $('updSkip');
+      const start = $('updStart');
+      if (skip) skip.addEventListener('click', skipCurrentUpdate);
+      if (start) start.addEventListener('click', startCurrentUpdate);
+    } else if (mode === 'downloading') {
+      const cancel = $('updCancel');
+      const bg = $('updBg');
+      if (cancel) cancel.addEventListener('click', cancelCurrentUpdate);
+      if (bg) bg.addEventListener('click', backgroundUpdate);
+    } else if (mode === 'done') {
+      const later = $('updLater');
+      const restart = $('updRestart');
+      if (later) later.addEventListener('click', laterUpdate);
+      if (restart) restart.addEventListener('click', restartCurrentUpdate);
+    } else if (mode === 'error') {
+      const retry = $('updRetry');
+      if (retry) retry.addEventListener('click', startCurrentUpdate);
+    }
+  }
+
+  function renderUpdateSheet(mode) {
+    const info = updateInfo;
+    if (!info) return;
+    updateSheetOpen = true;
+    updateSheetMode = mode;
+    const u = info.update || {};
+    const canAuto = !!info.canAutoUpdate;
+    const releaseUrl = updateReleaseUrl(info);
+    const notes = updateNotesHtml(info.notes);
+    const pkg = updatePkgLabel(info);
+    const arch = updateArchLabel(info);
+    const pub = updateDateText(info.publishedAt);
+    let html = '';
+    if (mode === 'downloading') {
+      html = `${updateSheetHead(info, '正在更新')}
+        <div class="sheet-body">
+          <p class="upd-lead">正在下载 ${esc(arch)} 的${esc(pkg)}…</p>
+          <div class="upd-progress">
+            <div class="upd-progress-row"><span id="updPct">0%</span><span id="updSize"></span></div>
+            <div class="cbar" id="updBar"><div class="cfill" id="updFill"></div></div>
+            <div class="cstate upd-hint" id="updSpeed">正在连接…</div>
+          </div>
+          <p class="upd-hint">可以点「后台下载」边用边下；下载完成后会提示是否立即重启。</p>
+        </div>
+        <div class="sheet-foot"><span class="tip">请保持网络畅通</span>
+          <div class="upd-actions"><button class="btn ghost" id="updCancel" type="button">取消</button>
+          <button class="btn primary" id="updBg" type="button">后台下载</button></div></div>`;
+    } else if (mode === 'done') {
+      html = `${updateSheetHead(info, '更新已下载')}
+        <div class="sheet-body">
+          <p class="upd-lead">v${esc(info.latest)} ${esc(pkg)}已下载完成，是否立即重启并安装？</p>
+          <p class="upd-hint">重启会关闭当前窗口；正在进行的下载任务会被中断。</p>
+          <div class="upd-notes">${notes}</div>
+        </div>
+        <div class="sheet-foot"><span class="tip">当前 v${esc(info.current)} → 最新 v${esc(info.latest)}</span>
+          <div class="upd-actions"><button class="btn ghost" id="updLater" type="button">稍后</button>
+          <button class="btn primary" id="updRestart" type="button">重启</button></div></div>`;
+    } else if (mode === 'error') {
+      const err = updateErrorText || u.error || '下载更新失败，请重试';
+      html = `${updateSheetHead(info, '更新失败')}
+        <div class="sheet-body">
+          <p class="upd-lead">未能完成 ${esc(arch)} ${esc(pkg)} 的更新。</p>
+          <p class="upd-hint">${esc(err)}</p>
+          <p class="upd-hint">${canAuto ? '可以重新下载更新包。' : '请打开下载页手动下载最新版本。'}</p>
+        </div>
+        <div class="sheet-foot"><span class="tip">${canAuto ? '网络恢复后可重试' : '打开下载页可查看全部文件'}</span>
+          <div class="upd-actions"><button class="btn ghost" data-close type="button">关闭</button>
+          ${canAuto ? '<button class="btn primary" id="updRetry" type="button">重试</button>'
+            : `<a class="btn primary" href="${esc(releaseUrl)}" target="_blank" rel="noopener noreferrer">打开下载页</a>`}</div></div>`;
+    } else {
+      html = `${updateSheetHead(info, '发现新版本')}
+        <div class="sheet-body">
+          <p class="upd-lead">${info.releaseName ? esc(info.releaseName) : '新版本已发布'}${pub ? ' · ' + esc(pub) : ''}</p>
+          <div class="upd-notes">${notes}</div>
+          <p class="upd-hint">${canAuto
+            ? `将自动下载 ${esc(arch)} 的${esc(pkg)}，下载完成后可选择立即重启安装。`
+            : '这个版本没有可直接更新的安装包，请打开下载页手动下载。'}</p>
+          <p class="upd-hint"><a href="${esc(releaseUrl)}" target="_blank" rel="noopener noreferrer">打开发布页查看全部文件</a></p>
+        </div>
+        <div class="sheet-foot"><span class="tip">${info.skipped ? '已跳过该版本，手动仍可更新' : '更新不会删除你的下载和设置'}</span>
+          <div class="upd-actions"><button class="btn ghost" id="updSkip" type="button">跳过该版本</button>
+          ${canAuto ? '<button class="btn primary" id="updStart" type="button">更新</button>'
+            : `<a class="btn primary" href="${esc(releaseUrl)}" target="_blank" rel="noopener noreferrer">打开下载页</a>`}</div></div>`;
+    }
+    openSheet(html);
+    bindUpdateSheet(mode);
+    if (mode === 'downloading') updateProgressUI(u);
+  }
+
+  function maybeShowPendingUpdate() {
+    if (!updatePending) return;
+    if (!el.modal.classList.contains('hidden')) return;
+    if (el.guide && !el.guide.classList.contains('hidden')) return;
+    const p = updatePending;
+    updatePending = null;
+    showUpdate(p.info, p.opts);
+  }
+
+  function showUpdate(info, opts) {
+    if (!info || !info.hasUpdate) return;
+    opts = opts || {};
+    if (!opts.manual && updateDismissed) return;
+    const prevUpdate = (updateInfo && updateInfo.update) || {};
+    updateInfo = Object.assign({}, updateInfo || {}, info, { hasUpdate: true });
+    updateInfo.update = Object.assign({}, prevUpdate, info.update || {});
+    const u = updateInfo.update || {};
+    let mode = 'prompt';
+    if (updateInfo.downloaded || u.state === 'done') mode = 'done';
+    else if (u.state === 'downloading') mode = 'downloading';
+    else if (u.state === 'error') mode = 'error';
+    const guideVisible = el.guide && !el.guide.classList.contains('hidden');
+    if (!el.modal.classList.contains('hidden') || guideVisible) {
+      if (updateSheetOpen) renderUpdateSheet(mode);
+      else updatePending = { info: updateInfo, opts: opts };
+      updateUpdateRow();
       return;
     }
-    const pw = String(info.password || 'i5k0');
-    const url = /^https?:\/\//i.test(info.url || '') ? info.url : 'https://wwawp.lanzouu.com/b01jtmhd7a';
-    openSheet(`<div class="sheet-head"><b>发现新版本</b><small>当前 v${esc(info.current)} → 最新 v${esc(info.latest)}</small></div>
-      <div class="sheet-body">
-        <p class="upd-lead">请复制密码：</p>
-        <div class="upd-pw"><code id="updPw">${esc(pw)}</code><button class="btn ghost sm" id="updCopy" type="button">复制密码</button></div>
-        <p class="upd-hint">打开蓝奏云后粘贴密码即可下载；安装版和便携版都在里面。</p>
-      </div>
-      <div class="sheet-foot"><span class="tip">新版本已发布</span>
-        <div><button class="btn ghost" data-close type="button">关闭</button>
-        <a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">跳转</a></div></div>`);
-    const btn = $('updCopy');
-    let timer = 0;
-    const done = () => {
-      btn.textContent = '已复制';
-      btn.classList.add('copied');
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        btn.textContent = '复制密码';
-        btn.classList.remove('copied');
-      }, 3000);
-    };
-    btn.addEventListener('click', () => {
-      copyText(pw).then((ok) => {
-        if (ok) { done(); return; }
-        if (legacyCopy(pw)) done();
-        else toast('复制失败，请手动复制密码：' + pw);
-      });
+    updatePending = null;
+    renderUpdateSheet(mode);
+    if (mode === 'downloading') ensureUpdatePolling();
+    updateUpdateRow();
+  }
+
+  function stopUpdatePolling() {
+    if (updatePollTimer) { clearInterval(updatePollTimer); updatePollTimer = 0; }
+    updatePollEpoch++;
+    updatePollBusy = false;
+  }
+
+  async function pollUpdateStatus() {
+    if (updatePollBusy) return;
+    updatePollBusy = true;
+    const epoch = updatePollEpoch;
+    try {
+      const s = await api('/api/update/status');
+      if (epoch !== updatePollEpoch) return;
+      applyUpdateStatus(s);
+    } catch (_) {
+      /* 忽略单次轮询失败 */
+    } finally {
+      if (epoch === updatePollEpoch) updatePollBusy = false;
+    }
+  }
+
+  function ensureUpdatePolling() {
+    if (updatePollTimer) return;
+    updatePollTimer = setInterval(pollUpdateStatus, 700);
+    pollUpdateStatus();
+  }
+
+  function applyUpdateStatus(s) {
+    if (!updateInfo) return;
+    updateInfo.update = Object.assign({}, updateInfo.update || {}, s);
+    const state = s.state || 'idle';
+    if (state === 'downloading') {
+      updateInfo.downloaded = false;
+      ensureUpdatePolling();
+      updateProgressUI(s);
+      updateUpdateRow();
+      return;
+    }
+    stopUpdatePolling();
+    if (state === 'done') {
+      updateInfo.downloaded = true;
+      if (updateSheetOpen && updateSheetMode === 'downloading') renderUpdateSheet('done');
+      else if (!updateSheetOpen && !updateDismissed) {
+        showUpdate(Object.assign({}, updateInfo, { downloaded: true, update: s }), { auto: true });
+      }
+      updateUpdateRow();
+      return;
+    }
+    if (state === 'error') {
+      updateInfo.downloaded = false;
+      updateErrorText = s.error || '下载更新失败，请重试';
+      if (updateSheetOpen && updateSheetMode === 'downloading') renderUpdateSheet('error');
+      else if (!updateSheetOpen && !updateDismissed) showUpdate(updateInfo, { auto: true });
+      updateUpdateRow();
+      return;
+    }
+    if (state === 'canceled') {
+      updateInfo.downloaded = false;
+      if (updateSheetOpen && updateSheetMode === 'downloading') {
+        closeSheet();
+        toast('已取消更新下载');
+      }
+      updateUpdateRow();
+      return;
+    }
+    updateUpdateRow();
+  }
+
+  async function skipCurrentUpdate() {
+    const info = updateInfo;
+    if (!info) return;
+    const btn = $('updSkip');
+    if (btn) btn.disabled = true;
+    try {
+      await api('/api/update/skip', { version: info.latest });
+      info.skipped = true;
+      updateDismissed = true;
+      updateUpdateRow();
+      closeSheet();
+      toast('已跳过 v' + info.latest + '，以后可在「我的 → 关于」手动检查更新');
+    } catch (e) {
+      if (btn) btn.disabled = false;
+      toast(e.message);
+    }
+  }
+
+  async function startCurrentUpdate() {
+    if (!updateInfo || updateStarting || updateRestarting) return;
+    const info = updateInfo;
+    updateStarting = true;
+    updateDismissed = false;
+    updateErrorText = '';
+    updateInfo.downloaded = false;
+    updateInfo.update = Object.assign({}, info.update || {}, {
+      state: 'downloading', received: 0, total: info.assetSize || 0, percent: 0, speed: 0, error: '',
     });
+    if (updateSheetOpen) renderUpdateSheet('downloading');
+    try {
+      const r = await api('/api/update/start', { version: info.latest });
+      updateInfo = Object.assign({}, updateInfo, r, { hasUpdate: true });
+      updateInfo.update = r;
+      updateInfo.downloaded = r.state === 'done';
+      if (r.state === 'downloading') {
+        if (updateSheetOpen) renderUpdateSheet('downloading');
+        ensureUpdatePolling();
+      } else if (r.state === 'done') {
+        if (updateSheetOpen) renderUpdateSheet('done');
+      } else if (r.state === 'error') {
+        updateErrorText = r.error || '下载更新失败，请重试';
+        if (updateSheetOpen) renderUpdateSheet('error');
+      }
+      updateUpdateRow();
+    } catch (e) {
+      updateErrorText = e.message || '下载更新失败，请重试';
+      updateInfo.update = Object.assign({}, updateInfo.update || {}, { state: 'error', error: updateErrorText });
+      if (updateSheetOpen) renderUpdateSheet('error');
+      toast(updateErrorText);
+      updateUpdateRow();
+    } finally {
+      updateStarting = false;
+    }
+  }
+
+  async function cancelCurrentUpdate() {
+    const cancel = $('updCancel');
+    const bg = $('updBg');
+    if (cancel) cancel.disabled = true;
+    if (bg) bg.disabled = true;
+    try {
+      // 如果下载请求刚发出，等它进入 downloading 状态后再取消，避免取消过早被丢掉
+      const startedAt = Date.now();
+      while (updateStarting && Date.now() - startedAt < 5000) {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      }
+      const r = await api('/api/update/cancel', {});
+      if (updateInfo) {
+        updateInfo.update = Object.assign({}, updateInfo.update || {}, r);
+        updateInfo.downloaded = r.state === 'done';
+      }
+      if (r.state === 'done') {
+        stopUpdatePolling();
+        updateUpdateRow();
+        if (updateSheetOpen) renderUpdateSheet('done');
+        return;
+      }
+      if (r.state === 'error') {
+        stopUpdatePolling();
+        updateErrorText = r.error || '下载更新失败，请重试';
+        updateUpdateRow();
+        if (updateSheetOpen) renderUpdateSheet('error');
+        return;
+      }
+      stopUpdatePolling();
+      updateUpdateRow();
+      closeSheet();
+      toast('已取消更新下载');
+    } catch (e) {
+      if (cancel) cancel.disabled = false;
+      if (bg) bg.disabled = false;
+      toast(e.message);
+    }
+  }
+
+  function backgroundUpdate() {
+    closeSheet();
+    toast('已转入后台下载');
+    ensureUpdatePolling();
+  }
+
+  function laterUpdate() {
+    updateDismissed = true;
+    closeSheet();
+    toast('已下载，下次启动或手动检查更新时可重启安装');
+  }
+
+  async function restartCurrentUpdate() {
+    if (!updateInfo || updateRestarting) return;
+    const info = updateInfo;
+    const active = tasksCache.filter(isActive).length;
+    if (active) {
+      const sure = window.confirm(`还有 ${active} 个下载任务正在进行。\n重启后会中断这些任务，确定继续吗？`);
+      if (!sure) return;
+    }
+    updateRestarting = true;
+    const restartBtn = $('updRestart');
+    const laterBtn = $('updLater');
+    if (restartBtn) restartBtn.disabled = true;
+    if (laterBtn) laterBtn.disabled = true;
+    try {
+      const r = await api('/api/update/restart', { version: info.latest });
+      if (r.dryRun) {
+        updateRestarting = false;
+        if (restartBtn) restartBtn.disabled = false;
+        if (laterBtn) laterBtn.disabled = false;
+        updateDismissed = true;
+        closeSheet();
+        toast('更新程序已就绪（测试模式，未重启）');
+        return;
+      }
+      updateSheetOpen = false;
+      updateSheetMode = '';
+      updatePending = null;
+      openSheet(`<div class="sheet-head"><b>正在重启并安装更新</b><small>v${esc(info.latest)}</small></div>
+        <div class="sheet-body"><p class="upd-lead">程序即将退出，更新完成后会自动重新打开。请稍候…</p>
+        <p class="upd-hint">如果没有自动打开，请手动启动 VideoHub。</p></div>`);
+      const wv = window.chrome && window.chrome.webview;
+      if (wv && wv.postMessage) {
+        wv.postMessage('quitApp');
+      } else {
+        setTimeout(() => { try { window.close(); } catch (_) {} }, 300);
+      }
+    } catch (e) {
+      updateRestarting = false;
+      if (restartBtn) restartBtn.disabled = false;
+      if (laterBtn) laterBtn.disabled = false;
+      toast(e.message || '重启安装失败，请重试');
+    }
   }
 
   async function checkUpdate(silent) {
     try {
       const r = await api('/api/check-update');
-      if (r.hasUpdate) { showUpdate(r); return; }
+      if (r.hasUpdate) {
+        const u = r.update || {};
+        const downloading = u.state === 'downloading';
+        if (silent && r.skipped && !r.downloaded && !downloading) {
+          const prevUpdate = (updateInfo && updateInfo.update) || {};
+          updateInfo = Object.assign({}, updateInfo || {}, r, { hasUpdate: true });
+          updateInfo.update = Object.assign({}, prevUpdate, r.update || {});
+          updateUpdateRow();
+          return;
+        }
+        showUpdate(r, { manual: !silent });
+        updateUpdateRow();
+        return;
+      }
       if (!silent) toast('当前已是最新版本');
     } catch (e) {
       if (!silent) toast('检查更新失败，请检查网络');
@@ -2512,6 +2995,7 @@
   function showPage(name) {
     Object.keys(el.pages).forEach((k) => el.pages[k].classList.toggle('on', k === name));
     el.tabs.forEach((t) => t.classList.toggle('on', t.dataset.tab === name));
+    requestAnimationFrame(positionMarker);
     if (name === 'videos') el.q.focus();
     if (name === 'edit') loadEditRecords();
     else if (ed.sourceVideo) { try { ed.sourceVideo.pause(); } catch (_) {} }
@@ -2651,6 +3135,10 @@
     const b = e.target.closest('[data-accent]');
     if (b) previewAppearance(currentTheme, b.dataset.accent);
   });
+  el.navStyleRow.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-nav-style]');
+    if (b) previewNavStyle(b.dataset.navStyle);
+  });
 
   // 背景图片 / 液态玻璃
   el.btnBgPick.addEventListener('click', () => {
@@ -2679,6 +3167,12 @@
   el.pages.me.addEventListener('input', updateSettingsDirty);
   el.pages.me.addEventListener('change', updateSettingsDirty);
   el.btnCheckUpdate.addEventListener('click', () => checkUpdate(false));
+  if (el.btnUpdateRow) {
+    el.btnUpdateRow.addEventListener('click', () => {
+      if (updateInfo && updateInfo.hasUpdate) showUpdate(updateInfo, { manual: true });
+      else checkUpdate(false);
+    });
+  }
 
   el.btnUninstall.addEventListener('click', async () => {
     const sure = window.confirm('确定卸载视频聚合下载器？\n\n会删除程序本体和快捷方式，正在进行的下载会中断；\n下载的视频、设置和 Cookie 会保留。');
@@ -2824,10 +3318,17 @@
   // ── 启动 ──
   loadStatus();
   loadSettings();
+  window.addEventListener('resize', positionMarker);
+  if (window.ResizeObserver) {
+    const navResize = new ResizeObserver(positionMarker);
+    navResize.observe(el.tabbar);
+    el.tabs.forEach((t) => navResize.observe(t));
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(positionMarker).catch(() => {});
   pollTasks();
   setInterval(pollTasks, 800);
   setInterval(loadStatus, 15000);
   showPage('videos');
-  // 每次启动检查一次网站更新（失败不打扰）
+  // 每次启动从 GitHub Releases 检查一次更新（失败不打扰）
   setTimeout(() => checkUpdate(true), 1800);
 })();

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-nav-style="island">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -21,7 +21,7 @@
     </svg>
     <div class="bname">
       <b>视频聚合下载器</b>
-      <small id="ver">v1.16.4</small>
+      <small id="ver">v1.18.0</small>
     </div>
   </div>
   <div class="top-right">
@@ -412,6 +412,11 @@
           </div>
         </div>
         <div class="f">
+          <label>底部导航样式</label>
+          <div class="nav-style-grid" id="navStyleRow"></div>
+          <small>默认「浮岛让位」，点选立即预览，保存设置后记住；共 10 种样式可选</small>
+        </div>
+        <div class="f">
           <label>背景图片</label>
           <div class="inline bg-row">
             <span id="bgName" class="bg-name">未设置</span>
@@ -501,8 +506,11 @@
 
       <div class="me-card">
         <h3>关于</h3>
-        <div class="about-row"><span>版本</span><b id="meVer">v1.16.4</b>
+        <div class="about-row"><span>版本</span><b id="meVer">v1.18.0</b>
           <button id="btnCheckUpdate" class="btn ghost sm" type="button">检查更新</button></div>
+        <div class="about-row hidden" id="updateRow"><span>更新</span>
+          <span class="upd-inline"><b id="updateText"></b>
+          <button id="btnUpdateRow" class="btn ghost sm" type="button">查看</button></span></div>
         <div class="about-row"><span>配置文件</span><code id="meConfig">—</code></div>
         <div class="about-row"><span>解析引擎</span>
           <span class="engine-inline">
@@ -559,6 +567,7 @@
     <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm0 2c-3.9 0-7 2.1-7 4.6V20h14v-1.4c0-2.5-3.1-4.6-7-4.6Z"/></svg>
     <span>我的</span>
   </button>
+  <span class="tab-marker" aria-hidden="true"></span>
 </nav>
 
 <!-- 弹窗 -->

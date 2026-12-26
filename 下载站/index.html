@@ -6,7 +6,7 @@
 <title>视频聚合下载器 · Windows 桌面视频下载工具</title>
 <meta name="description" content="视频聚合下载器：支持哔哩哔哩、抖音、快手、小红书、微博、央视网、腾讯视频等平台的 Windows 桌面下载工具，支持关键词搜索、批量下载、预览、下载记录、格式转换和极简视频剪辑。">
 <meta name="theme-color" content="#080D1A">
-<meta name="app-version" content="1.16.4">
+<meta name="app-version" content="1.18.0">
 <link rel="icon" href="assets/icon.png">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -33,7 +33,7 @@
 <section class="hero">
   <div class="wrap hero-inner">
     <div class="hero-copy">
-      <span class="pill"><i class="dot"></i> v1.16.4 · Windows 10 / 11 64 位</span>
+      <span class="pill"><i class="dot"></i> v1.18.0 · Windows 10 / 11 64 位</span>
       <h1>一个窗口，<br><em>搜遍全网视频</em></h1>
       <p class="lead">
         支持哔哩哔哩、抖音、快手、小红书、微博、央视网、腾讯视频、爱奇艺、优酷等平台。
@@ -176,11 +176,40 @@
     <header class="sec-head">
       <span class="kicker">更新日志</span>
       <h2>版本更新记录</h2>
-      <p>从 1.0 到 1.16.4，功能是一点点加上来的。</p>
+      <p>从 1.0 到 1.18.0，功能是一点点加上来的。</p>
     </header>
     <div class="timeline">
       <article class="log">
-        <div class="log-head"><h3>v1.16.4</h3><span class="tag-latest">最新</span></div>
+        <div class="log-head"><h3>v1.18.0</h3><span class="tag-latest">最新</span></div>
+        <ul>
+          <li>底部导航默认采用「浮岛让位」式：居中悬浮圆角岛，选中栏目胶囊高亮</li>
+          <li>「我的 → 外观」新增底部导航样式，可切换共 10 种样式（伸缩标签、弹线落点、磨砂透镜、翻面选中、环轨居中、抽屉书签、聚光追踪、双岛开合、星流相连），点选即时预览、保存后记住</li>
+          <li>页面内容、状态栏和保存设置浮条为导航预留位置，不再被遮挡</li>
+          <li>四个 Windows 版本（正常版 / Win7 32 位 × 安装版 / 便携版）同步更新</li>
+        </ul>
+      </article>
+      <article class="log">
+        <div class="log-head"><h3>v1.17.0</h3></div>
+        <ul>
+          <li>更新弹窗显示 GitHub Release 更新内容，可选择「跳过该版本」或「更新」</li>
+          <li>下载时显示进度、大小和速度，底部提供「取消」和「后台下载」</li>
+          <li>下载完成询问是否立即重启，按钮为「稍后」和「重启」；安装版静默安装，便携版解压覆盖</li>
+          <li>「我的 → 关于」显示后台下载进度和「已下载，待重启」，可随时查看</li>
+          <li>新增更新安装脚本，重启时由 PowerShell 退出旧程序、应用更新并重新打开；失败会提示并尝试启动旧版本</li>
+          <li>四个 Windows 版本（正常版 / Win7 32 位 × 安装版 / 便携版）同步更新</li>
+        </ul>
+      </article>
+      <article class="log">
+        <div class="log-head"><h3>v1.16.5</h3></div>
+        <ul>
+          <li>检查更新改为从 GitHub Releases 获取最新版本，不再读取下载站</li>
+          <li>发现新版本会按当前系统自动提供对应安装版 / 便携版下载链接，也可以打开 GitHub 下载页</li>
+          <li>不再需要复制密码或跳转蓝奏云</li>
+          <li>四个 Windows 版本（正常版 / Win7 32 位 × 安装版 / 便携版）同步更新</li>
+        </ul>
+      </article>
+      <article class="log">
+        <div class="log-head"><h3>v1.16.4</h3></div>
         <ul>
           <li>「我的 → 外观」新增背景图片：可导入 PNG / JPG 图片，支持更换和移除，只保存在本机</li>
           <li>导入背景后新增「液态玻璃」设置并默认开启：卡片和面板变成半透明毛玻璃效果，可随时关闭</li>
@@ -382,10 +411,10 @@
     <div class="download-card">
       <img src="assets/icon256.png" width="92" height="92" alt="视频聚合下载器图标">
       <h2>下载视频聚合下载器</h2>
-      <p>安装版和便携版都在同一个网盘文件夹里。点「立即下载」查看密码，复制后跳到网盘下载。</p>
+      <p>安装版和便携版都有两种下载方式。点「立即下载」选择：蓝奏云会再提示复制密码，GitHub 可直接打开项目仓库。</p>
       <a class="btn btn-primary btn-lg" href="https://wwawp.lanzouu.com/b01jtmhd7a" target="_blank" rel="noopener noreferrer" data-download>立即下载</a>
-      <small>Windows 10 / 11 64 位 · v1.16.4 · 无需安装 Java / Python</small>
-      <p class="win7-note">另有 Windows 7 32 位兼容版，也放在这个网盘里：用 Chrome / Edge 窗口运行，抖音关键词搜索不可用（小红书可以直接搜）；格式转换器 / 剪辑器导入电脑文件、批量处理本地文件时需要粘贴完整路径；平台登录、系统托盘、下载通知和任务栏进度条这些 WebView2 功能在 Win7 版不可用。</p>
+      <small>Windows 10 / 11 64 位 · v1.18.0 · 无需安装 Java / Python</small>
+      <p class="win7-note">另有 Windows 7 32 位兼容版，也在下载目录里：用 Chrome / Edge 窗口运行，抖音关键词搜索不可用（小红书可以直接搜）；格式转换器 / 剪辑器导入电脑文件、批量处理本地文件时需要粘贴完整路径；平台登录、系统托盘、下载通知和任务栏进度条这些 WebView2 功能在 Win7 版不可用。</p>
     </div>
   </div>
 </section>
@@ -398,7 +427,7 @@
       <img src="assets/icon.png" width="30" height="30" alt="">
       <div>
         <b>视频聚合下载器</b>
-        <small>v1.16.4 · Windows 10 / 11 64 位</small>
+        <small>v1.18.0 · Windows 10 / 11 64 位</small>
       </div>
     </div>
     <p class="footer-note">
@@ -412,16 +441,27 @@
 <div class="modal" id="dlModal" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlTitle">
     <button class="dl-close" id="dlClose" type="button" aria-label="关闭">×</button>
-    <h3 id="dlTitle">下载地址</h3>
-    <p class="dl-lead">请复制密码：</p>
-    <div class="pw-row">
-      <code id="pw">i5k0</code>
-      <button class="btn btn-ghost btn-sm" id="copyPw" type="button">复制密码</button>
+    <h3 id="dlTitle">选择下载方式</h3>
+    <div id="dlChoose">
+      <p class="dl-lead">蓝奏云需要密码；GitHub 不需要密码。</p>
+      <div class="dl-actions">
+        <button class="btn btn-primary" id="chooseLanzou" type="button">蓝奏云</button>
+        <a class="btn btn-ghost" href="https://github.com/mctangrc/tangchenvideo" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+      <p class="dl-hint">选蓝奏云后显示密码；选 GitHub 直接打开项目仓库。</p>
     </div>
-    <div class="dl-actions">
-      <a class="btn btn-primary" href="https://wwawp.lanzouu.com/b01jtmhd7a" target="_blank" rel="noopener noreferrer">跳转</a>
+    <div id="dlLanzou" hidden>
+      <p class="dl-lead">请复制密码：</p>
+      <div class="pw-row">
+        <code id="pw">i5k0</code>
+        <button class="btn btn-ghost btn-sm" id="copyPw" type="button">复制密码</button>
+      </div>
+      <div class="dl-actions">
+        <button class="btn btn-ghost" id="backToChoose" type="button">返回</button>
+        <a class="btn btn-primary" href="https://wwawp.lanzouu.com/b01jtmhd7a" target="_blank" rel="noopener noreferrer">跳转</a>
+      </div>
+      <p class="dl-hint" id="dlHint">复制密码后点「跳转」打开蓝奏云，粘贴密码即可下载。</p>
     </div>
-    <p class="dl-hint" id="dlHint">打开蓝奏云后粘贴密码即可下载；安装版 .exe 与便携版 .zip 都在里面。</p>
   </div>
 </div>
 
