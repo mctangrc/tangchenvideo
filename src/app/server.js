@@ -25,7 +25,17 @@ const CONFIG = path.join(net.appDataDir(), 'config.json');
 const UPDATE_REPO = (process.env.VIDEOHUB_UPDATE_REPO || 'mctangrc/tangchenvideo').replace(/^\/+|\/+$/g, '');
 const UPDATE_API = (process.env.VIDEOHUB_UPDATE_API || (`https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=100`)).replace(/\/+$/, '');
 const UPDATE_PAGE = `https://github.com/${UPDATE_REPO}/releases`;
-const VERSION = '1.18.0';
+const UPDATE_MIRROR_PREFIXES = ['https://ghproxy.net/', 'https://gh-proxy.com/'];
+const envPositiveInt = (name, fallback) => {
+  const n = parseInt(process.env[name], 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
+const UPDATE_SLOW_WARMUP_MS = envPositiveInt('VIDEOHUB_UPDATE_WARMUP_MS', 6000);
+const UPDATE_SLOW_WINDOW_MS = envPositiveInt('VIDEOHUB_UPDATE_WINDOW_MS', 3000);
+const UPDATE_SLOW_MIN_BPS = envPositiveInt('VIDEOHUB_UPDATE_MIN_BPS', 100 * 1024);
+const UPDATE_MONITOR_INTERVAL_MS = Math.max(100, Math.min(1000, Math.floor(UPDATE_SLOW_WARMUP_MS / 4)));
+const UPDATE_STALL_MS = envPositiveInt('VIDEOHUB_UPDATE_STALL_MS', 90000);
+const VERSION = '1.18.1';
 const UPDATE_DIR = path.join(net.appDataDir(), 'updates');
 const BROWSER_PID_FILE = path.join(net.appDataDir(), 'browser.pid');
 // 桌面壳启动 node 时会带 --no-open；Win7 兼容版由 launcher 启动后自己打开浏览器
@@ -630,7 +640,7 @@ function cleanupOldUpdates() {
 
 function updateSnapshot() {
   const out = { ok: true, state: updateJob.state || 'idle' };
-  for (const k of ['version', 'assetName', 'assetType', 'total', 'received', 'percent', 'speed', 'error']) {
+  for (const k of ['version', 'assetName', 'assetType', 'total', 'received', 'percent', 'speed', 'error', 'via']) {
     if (updateJob[k] !== undefined) out[k] = updateJob[k];
   }
   return out;
@@ -664,27 +674,81 @@ function closeStream(ws) {
   });
 }
 
-async function runUpdateDownload(info, dest) {
-  const job = updateJob;
-  const tmp = dest + '.part';
-  try { fs.mkdirSync(path.dirname(dest), { recursive: true }); } catch (_) {}
-  try { fs.unlinkSync(tmp); } catch (_) {}
+function updateMirrorPrefixes(assetUrl) {
+  // 可用 VIDEOHUB_UPDATE_MIRRORS 指定镜像前缀（测试时也可指向本地）；默认仅对 GitHub 官方地址启用
+  const raw = process.env.VIDEOHUB_UPDATE_MIRRORS;
+  let list;
+  if (raw !== undefined) {
+    list = String(raw).split(',').map((x) => x.trim()).filter(Boolean);
+  } else if (/^https:\/\/github\.com\//i.test(String(assetUrl || ''))) {
+    list = UPDATE_MIRROR_PREFIXES;
+  } else {
+    list = [];
+  }
+  return list.map((x) => x.replace(/\/+$/, '') + '/');
+}
+
+function updateDownloadCandidates(info) {
+  const url = info && info.asset && info.asset.url;
+  if (!url) return [];
+  const out = [{ url, via: '' }];
+  for (const prefix of updateMirrorPrefixes(url)) {
+    out.push({ url: prefix + url, via: '加速线路' });
+  }
+  return out;
+}
+
+async function downloadUpdateAttempt(cand, info, tmp, job, expected, digest, noProbe) {
   const ctrl = new AbortController();
   updateAbort = ctrl;
-  const expected = info.asset.size || 0;
-  const digest = String(info.asset.digest || '').toLowerCase();
-  let stallTimer = null;
   let ws = null;
+  let stallTimer = null;
+  let slowTimer = null;
+  let localSlow = false;
+  let localStalled = false;
+  let slowBps = 0;
+  let lowChecks = 0;
+  let received = 0;
+  const startedAt = Date.now();
+  const samples = [{ t: startedAt, b: 0 }];
+  const clearTimers = () => {
+    if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
+    if (slowTimer) { clearInterval(slowTimer); slowTimer = null; }
+  };
   const armStall = () => {
     if (stallTimer) clearTimeout(stallTimer);
     stallTimer = setTimeout(() => {
-      job.stalled = true;
+      localStalled = true;
       try { ctrl.abort(); } catch (_) {}
-    }, 90000);
+    }, UPDATE_STALL_MS);
   };
   try {
     armStall();
-    const r = await fetch(info.asset.url, {
+    if (!noProbe) {
+      slowTimer = setInterval(() => {
+        const now = Date.now();
+        if (now - startedAt < UPDATE_SLOW_WARMUP_MS) return;
+        if (job.canceled) return;
+        if (expected > 0 && received >= expected) return;
+        samples.push({ t: now, b: received });
+        while (samples.length > 2 && now - samples[0].t > UPDATE_SLOW_WINDOW_MS) samples.shift();
+        if (samples.length < 2) return;
+        const dt = (now - samples[0].t) / 1000;
+        if (dt <= 0) return;
+        const bps = (received - samples[0].b) / dt;
+        if (bps < UPDATE_SLOW_MIN_BPS) {
+          lowChecks++;
+          if (lowChecks >= 2) {
+            localSlow = true;
+            slowBps = bps;
+            try { ctrl.abort(); } catch (_) {}
+          }
+        } else {
+          lowChecks = 0;
+        }
+      }, UPDATE_MONITOR_INTERVAL_MS);
+    }
+    const r = await fetch(cand.url, {
       headers: { 'User-Agent': 'VideoHub-Updater/1.0', Accept: 'application/octet-stream' },
       redirect: 'follow',
       signal: ctrl.signal,
@@ -697,7 +761,6 @@ async function runUpdateDownload(info, dest) {
     ws = fs.createWriteStream(tmp);
     ws.on('error', () => {});
     const hash = crypto.createHash('sha256');
-    let received = 0;
     for (;;) {
       const step = await reader.read();
       if (step.done) break;
@@ -718,42 +781,123 @@ async function runUpdateDownload(info, dest) {
         job._lastDone = received;
       }
     }
+    clearTimers();
+    if (job.canceled) throw new Error('canceled');
     await closeStream(ws);
     ws = null;
-    if (job.canceled) throw new Error('canceled');
     if (expected > 0 && received !== expected) throw new Error('size');
     const sha = hash.digest('hex');
     if (digest && sha !== digest) throw new Error('digest');
-    try { fs.unlinkSync(dest); } catch (_) {}
-    fs.renameSync(tmp, dest);
-    if (job.canceled) {
-      try { fs.unlinkSync(dest); } catch (_) {}
-      updateJob = { state: 'canceled', version: info.latest, assetName: info.asset.name, assetType: info.updateMode, error: '' };
-      return;
-    }
-    updateJob = {
-      state: 'done', version: info.latest, assetName: info.asset.name, assetType: info.updateMode,
-      total: received, received, percent: 100, speed: 0, error: '', sha256: sha,
-      startedAt: job.startedAt || Date.now(), finishedAt: Date.now(),
-    };
+    return { received, sha };
   } catch (e) {
+    clearTimers();
     if (ws) { try { ws.destroy(); } catch (_) {} }
     try { fs.unlinkSync(tmp); } catch (_) {}
+    if (job.canceled) throw new Error('canceled');
+    if (localSlow) {
+      const err = new Error('slow');
+      err.slow = true;
+      err.bps = Math.max(0, slowBps || (received * 1000 / Math.max(1, Date.now() - startedAt)));
+      throw err;
+    }
+    if (localStalled) {
+      const err = new Error('stalled');
+      err.stalled = true;
+      err.bps = 0;
+      throw err;
+    }
+    throw e;
+  } finally {
+    clearTimers();
+    if (updateAbort === ctrl) updateAbort = null;
+  }
+}
+
+async function runUpdateDownload(info, dest) {
+  const job = updateJob;
+  const tmp = dest + '.part';
+  try { fs.mkdirSync(path.dirname(dest), { recursive: true }); } catch (_) {}
+  try { fs.unlinkSync(tmp); } catch (_) {}
+  const expected = info.asset.size || 0;
+  const digest = String(info.asset.digest || '').toLowerCase();
+  const candidates = updateDownloadCandidates(info);
+  let lastErr = null;
+  let bestSlow = null;
+  try {
+    for (const cand of candidates) {
+      if (job.canceled) throw new Error('canceled');
+      job.via = cand.via;
+      job.total = expected;
+      job.received = 0;
+      job.percent = 0;
+      job.speed = 0;
+      job._lastAt = 0;
+      job._lastDone = 0;
+      try { fs.unlinkSync(tmp); } catch (_) {}
+      try {
+        const res = await downloadUpdateAttempt(cand, info, tmp, job, expected, digest, false);
+        if (job.canceled) throw new Error('canceled');
+        try { fs.unlinkSync(dest); } catch (_) {}
+        fs.renameSync(tmp, dest);
+        updateJob = {
+          state: 'done', version: info.latest, assetName: info.asset.name, assetType: info.updateMode,
+          total: res.received, received: res.received, percent: 100, speed: 0, error: '', sha256: res.sha, via: cand.via,
+          startedAt: job.startedAt || Date.now(), finishedAt: Date.now(),
+        };
+        return;
+      } catch (e) {
+        try { fs.unlinkSync(tmp); } catch (_) {}
+        if (job.canceled) throw new Error('canceled');
+        lastErr = e;
+        if (e && e.slow && (!bestSlow || (e.bps || 0) > bestSlow.bps)) bestSlow = { cand, bps: e.bps || 0 };
+      }
+    }
+    // 所有线路都试过仍偏慢时，继续用观测到速度最快的线路完成下载（不再测速淘汰）
+    if (bestSlow && !job.canceled) {
+      const cand = bestSlow.cand;
+      job.via = cand.via;
+      job.total = expected;
+      job.received = 0;
+      job.percent = 0;
+      job.speed = 0;
+      job._lastAt = 0;
+      job._lastDone = 0;
+      try { fs.unlinkSync(tmp); } catch (_) {}
+      try {
+        const res = await downloadUpdateAttempt(cand, info, tmp, job, expected, digest, true);
+        if (job.canceled) throw new Error('canceled');
+        try { fs.unlinkSync(dest); } catch (_) {}
+        fs.renameSync(tmp, dest);
+        updateJob = {
+          state: 'done', version: info.latest, assetName: info.asset.name, assetType: info.updateMode,
+          total: res.received, received: res.received, percent: 100, speed: 0, error: '', sha256: res.sha, via: cand.via,
+          startedAt: job.startedAt || Date.now(), finishedAt: Date.now(),
+        };
+        return;
+      } catch (e) {
+        if (job.canceled) throw new Error('canceled');
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('download failed');
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (_) {}
     if (job.canceled) {
-      updateJob = { state: 'canceled', version: info.latest, assetName: info.asset.name, assetType: info.updateMode, error: '', total: job.total || 0, received: job.received || 0, percent: 0 };
-    } else if (job.stalled) {
-      updateJob = { state: 'error', version: info.latest, assetName: info.asset.name, assetType: info.updateMode, error: '下载超时，请检查网络后重试' };
+      updateJob = { state: 'canceled', version: info.latest, assetName: info.asset.name, assetType: info.updateMode, error: '', total: job.total || 0, received: job.received || 0, percent: 0, via: job.via || '' };
+    } else if (lastErr && lastErr.slow) {
+      updateJob = { state: 'error', version: info.latest, assetName: info.asset.name, assetType: info.updateMode, error: '下载超时或线路过慢，请检查网络后重试', via: job.via || '' };
+    } else if (lastErr && lastErr.stalled) {
+      updateJob = { state: 'error', version: info.latest, assetName: info.asset.name, assetType: info.updateMode, error: '下载超时，请检查网络后重试', via: job.via || '' };
     } else {
       const m = e && e.message ? e.message : '';
       let msg = '下载更新失败，请检查网络后重试';
       if (m === 'size') msg = '更新包大小不一致，请重试';
       else if (m === 'digest') msg = '更新包校验失败，请重试';
       else if (/^HTTP \d+/.test(m)) msg = '下载失败（' + m + '）';
-      updateJob = { state: 'error', version: info.latest, assetName: info.asset.name, assetType: info.updateMode, error: msg };
+      updateJob = { state: 'error', version: info.latest, assetName: info.asset.name, assetType: info.updateMode, error: msg, via: job.via || '' };
     }
   } finally {
-    if (stallTimer) clearTimeout(stallTimer);
-    if (updateAbort === ctrl) updateAbort = null;
+    updateAbort = null;
   }
 }
 
@@ -780,7 +924,7 @@ function beginUpdateDownload(info) {
   }
   updateJob = {
     state: 'downloading', version: info.latest, assetName: info.asset.name, assetType: info.updateMode,
-    total: info.asset.size || 0, received: 0, percent: 0, speed: 0, error: '',
+    total: info.asset.size || 0, received: 0, percent: 0, speed: 0, error: '', via: '',
     canceled: false, startedAt: Date.now(),
   };
   runUpdateDownload(info, dest).catch(() => {

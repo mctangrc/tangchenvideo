@@ -9,8 +9,11 @@
   const title = document.getElementById('dlTitle');
   const chooseStep = document.getElementById('dlChoose');
   const lanzouStep = document.getElementById('dlLanzou');
+  const accelStep = document.getElementById('dlAccel');
   const chooseLanzou = document.getElementById('chooseLanzou');
+  const chooseAccel = document.getElementById('chooseAccel');
   const backToChoose = document.getElementById('backToChoose');
+  const backFromAccel = document.getElementById('backFromAccel');
   const PASSWORD = 'i5k0';
   let lastFocus = null;
   let copyTimer = 0;
@@ -27,6 +30,7 @@
     title.textContent = '选择下载方式';
     chooseStep.hidden = false;
     lanzouStep.hidden = true;
+    accelStep.hidden = true;
   }
 
   function showLanzou() {
@@ -34,7 +38,16 @@
     title.textContent = '蓝奏云下载';
     chooseStep.hidden = true;
     lanzouStep.hidden = false;
+    accelStep.hidden = true;
     setTimeout(() => { try { copyBtn.focus(); } catch (_) {} }, 30);
+  }
+
+  function showAccel() {
+    resetCopy();
+    title.textContent = '加速下载';
+    chooseStep.hidden = true;
+    lanzouStep.hidden = true;
+    accelStep.hidden = false;
   }
 
   function openModal(e) {
@@ -43,7 +56,7 @@
     showChoose();
     modal.hidden = false;
     document.documentElement.style.overflow = 'hidden';
-    setTimeout(() => { try { chooseLanzou.focus(); } catch (_) {} }, 30);
+    setTimeout(() => { try { chooseAccel.focus(); } catch (_) {} }, 30);
   }
 
   function closeModal() {
@@ -59,9 +72,14 @@
     a.addEventListener('click', openModal);
   });
   chooseLanzou.addEventListener('click', showLanzou);
+  chooseAccel.addEventListener('click', showAccel);
   backToChoose.addEventListener('click', () => {
     showChoose();
     chooseLanzou.focus();
+  });
+  backFromAccel.addEventListener('click', () => {
+    showChoose();
+    chooseAccel.focus();
   });
   closeBtn.addEventListener('click', closeModal);
   modal.addEventListener('click', (e) => {

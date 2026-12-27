@@ -1160,9 +1160,12 @@
     if (sizeEl) sizeEl.textContent = (received > 0 ? fmtSize(received) : '') +
       (hasTotal ? ' / ' + fmtSize(total) : '');
     const speedEl = $('updSpeed');
-    if (speedEl) speedEl.textContent = u.speed
-      ? '速度 ' + fmtSpeed(u.speed)
-      : (hasTotal && received > 0 ? '正在下载…' : '正在连接…');
+    if (speedEl) {
+      const via = u.via ? ' · ' + u.via : '';
+      speedEl.textContent = (u.speed
+        ? '速度 ' + fmtSpeed(u.speed)
+        : (hasTotal && received > 0 ? '正在下载…' : '正在连接…')) + via;
+    }
   }
 
   function updateUpdateRow() {
@@ -1238,7 +1241,7 @@
             <div class="cbar" id="updBar"><div class="cfill" id="updFill"></div></div>
             <div class="cstate upd-hint" id="updSpeed">正在连接…</div>
           </div>
-          <p class="upd-hint">可以点「后台下载」边用边下；下载完成后会提示是否立即重启。</p>
+          <p class="upd-hint">会自动检测下载速度，GitHub 过慢时切换加速线路；可以点「后台下载」边用边下，下载完成后会提示是否立即重启。</p>
         </div>
         <div class="sheet-foot"><span class="tip">请保持网络畅通</span>
           <div class="upd-actions"><button class="btn ghost" id="updCancel" type="button">取消</button>

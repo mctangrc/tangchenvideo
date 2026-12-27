@@ -3,8 +3,8 @@
 1 ICON "app.ico"
 
 1 VERSIONINFO
-FILEVERSION 1,18,0,0
-PRODUCTVERSION 1,18,0,0
+FILEVERSION 1,18,1,0
+PRODUCTVERSION 1,18,1,0
 FILEOS 0x40004L
 FILETYPE 0x1L
 BEGIN
@@ -14,11 +14,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "VideoHub"
             VALUE "FileDescription", "视频聚合下载器"
-            VALUE "FileVersion", "1.18.0"
+            VALUE "FileVersion", "1.18.1"
             VALUE "InternalName", "VideoHub"
             VALUE "OriginalFilename", "VideoHub.exe"
             VALUE "ProductName", "视频聚合下载器"
-            VALUE "ProductVersion", "1.18.0"
+            VALUE "ProductVersion", "1.18.1"
         END
     END
     BLOCK "VarFileInfo"
