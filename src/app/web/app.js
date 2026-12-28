@@ -730,10 +730,10 @@
     maybeShowPendingUpdate();
   }
   el.modal.addEventListener('click', (e) => {
-    if (e.target === el.modal) closeSheet();
+    if (e.target === el.modal && updateSheetMode !== 'slow') closeSheet();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeSheet();
+    if (e.key === 'Escape' && updateSheetMode !== 'slow') closeSheet();
   });
 
   // ── 新手指引 ──
@@ -1179,13 +1179,16 @@
         show = true;
         const pct = u.total > 0 ? Math.min(100, Math.round((u.received || 0) / u.total * 100)) : -1;
         text = `正在下载 v${info.latest}` + (pct >= 0 ? ` · ${pct}%` : '');
+      } else if (u.state === 'slow') {
+        show = true;
+        text = `v${info.latest} 更新速度过慢，等待选择`;
       } else if (info.downloaded || u.state === 'done') {
         show = true;
         text = `v${info.latest} 已下载，待重启`;
       } else if (u.state === 'error') {
         show = true;
         text = `v${info.latest} 下载失败`;
-      } else if (!info.skipped) {
+      } else {
         show = true;
         text = `发现新版本 v${info.latest}`;
       }
@@ -1201,13 +1204,21 @@
     if (mode === 'prompt') {
       const skip = $('updSkip');
       const start = $('updStart');
-      if (skip) skip.addEventListener('click', skipCurrentUpdate);
+      if (skip) skip.addEventListener('click', ignoreCurrentUpdate);
       if (start) start.addEventListener('click', startCurrentUpdate);
     } else if (mode === 'downloading') {
       const cancel = $('updCancel');
       const bg = $('updBg');
       if (cancel) cancel.addEventListener('click', cancelCurrentUpdate);
       if (bg) bg.addEventListener('click', backgroundUpdate);
+    } else if (mode === 'slow') {
+      const manual = $('updSlowManual');
+      const auto = $('updSlowAuto');
+      if (manual) manual.addEventListener('click', chooseManualUpdate);
+      if (auto) auto.addEventListener('click', continueSlowUpdate);
+    } else if (mode === 'manual') {
+      const copy = $('updCopyPw');
+      if (copy) copy.addEventListener('click', copyManualPassword);
     } else if (mode === 'done') {
       const later = $('updLater');
       const restart = $('updRestart');
@@ -1232,7 +1243,33 @@
     const arch = updateArchLabel(info);
     const pub = updateDateText(info.publishedAt);
     let html = '';
-    if (mode === 'downloading') {
+    if (mode === 'slow') {
+      html = `${updateSheetHead(info, '更新速度过慢')}
+        <div class="sheet-body">
+          <p class="upd-lead">检测的速度过慢，是否手动更新？</p>
+          <p class="upd-hint">选择「是」将显示蓝奏云密码和跳转按钮，由你手动下载；选择「否」继续自动更新。</p>
+          <div class="upd-notes">${notes}</div>
+        </div>
+        <div class="sheet-foot"><span class="tip">当前 v${esc(info.current)} → 最新 v${esc(info.latest)}</span>
+          <div class="upd-actions"><button class="btn ghost" id="updSlowManual" type="button">是</button>
+          <button class="btn primary" id="updSlowAuto" type="button">否</button></div></div>`;
+    } else if (mode === 'manual') {
+      const manualUrl = /^https?:\/\//i.test(info.manualUrl || '') ? info.manualUrl : 'https://wwawp.lanzouu.com/b01jtmhd7a';
+      const manualPw = String(info.manualPassword || 'i5k0');
+      html = `${updateSheetHead(info, '手动更新')}
+        <div class="sheet-body">
+          <p class="upd-lead">请复制密码：</p>
+          <div class="upd-pw-row">
+            <code class="upd-pw-code" id="updPw">${esc(manualPw)}</code>
+            <button class="btn ghost sm" id="updCopyPw" type="button">复制密码</button>
+          </div>
+          <p class="upd-hint" id="updPwHint">复制密码后点「跳转」打开蓝奏云，粘贴密码即可下载。</p>
+          <div class="upd-notes">${notes}</div>
+        </div>
+        <div class="sheet-foot"><span class="tip">当前 v${esc(info.current)} → 最新 v${esc(info.latest)}</span>
+          <div class="upd-actions"><button class="btn ghost" data-close type="button">关闭</button>
+          <a class="btn primary" href="${esc(manualUrl)}" target="_blank" rel="noopener noreferrer">跳转</a></div></div>`;
+    } else if (mode === 'downloading') {
       html = `${updateSheetHead(info, '正在更新')}
         <div class="sheet-body">
           <p class="upd-lead">正在下载 ${esc(arch)} 的${esc(pkg)}…</p>
@@ -1241,7 +1278,7 @@
             <div class="cbar" id="updBar"><div class="cfill" id="updFill"></div></div>
             <div class="cstate upd-hint" id="updSpeed">正在连接…</div>
           </div>
-          <p class="upd-hint">会自动检测下载速度，GitHub 过慢时切换加速线路；可以点「后台下载」边用边下，下载完成后会提示是否立即重启。</p>
+          <p class="upd-hint">会自动检测下载速度，GitHub 过慢时切换加速线路；全部线路过慢时会询问是否手动更新。可以点「后台下载」边用边下，下载完成后会提示是否立即重启。</p>
         </div>
         <div class="sheet-foot"><span class="tip">请保持网络畅通</span>
           <div class="upd-actions"><button class="btn ghost" id="updCancel" type="button">取消</button>
@@ -1272,14 +1309,15 @@
       html = `${updateSheetHead(info, '发现新版本')}
         <div class="sheet-body">
           <p class="upd-lead">${info.releaseName ? esc(info.releaseName) : '新版本已发布'}${pub ? ' · ' + esc(pub) : ''}</p>
+          <div class="upd-notes-title">更新内容</div>
           <div class="upd-notes">${notes}</div>
           <p class="upd-hint">${canAuto
             ? `将自动下载 ${esc(arch)} 的${esc(pkg)}，下载完成后可选择立即重启安装。`
             : '这个版本没有可直接更新的安装包，请打开下载页手动下载。'}</p>
           <p class="upd-hint"><a href="${esc(releaseUrl)}" target="_blank" rel="noopener noreferrer">打开发布页查看全部文件</a></p>
         </div>
-        <div class="sheet-foot"><span class="tip">${info.skipped ? '已跳过该版本，手动仍可更新' : '更新不会删除你的下载和设置'}</span>
-          <div class="upd-actions"><button class="btn ghost" id="updSkip" type="button">跳过该版本</button>
+        <div class="sheet-foot"><span class="tip">更新不会删除你的下载和设置</span>
+          <div class="upd-actions"><button class="btn ghost" id="updSkip" type="button">忽略</button>
           ${canAuto ? '<button class="btn primary" id="updStart" type="button">更新</button>'
             : `<a class="btn primary" href="${esc(releaseUrl)}" target="_blank" rel="noopener noreferrer">打开下载页</a>`}</div></div>`;
     }
@@ -1308,6 +1346,7 @@
     let mode = 'prompt';
     if (updateInfo.downloaded || u.state === 'done') mode = 'done';
     else if (u.state === 'downloading') mode = 'downloading';
+    else if (u.state === 'slow') mode = 'slow';
     else if (u.state === 'error') mode = 'error';
     const guideVisible = el.guide && !el.guide.classList.contains('hidden');
     if (!el.modal.classList.contains('hidden') || guideVisible) {
@@ -1361,9 +1400,19 @@
       return;
     }
     stopUpdatePolling();
+    if (state === 'slow') {
+      updateInfo.downloaded = false;
+      if (updateSheetOpen) {
+        if (updateSheetMode !== 'manual') renderUpdateSheet('slow');
+      } else {
+        showUpdate(updateInfo, { manual: true });
+      }
+      updateUpdateRow();
+      return;
+    }
     if (state === 'done') {
       updateInfo.downloaded = true;
-      if (updateSheetOpen && updateSheetMode === 'downloading') renderUpdateSheet('done');
+      if (updateSheetOpen && (updateSheetMode === 'downloading' || updateSheetMode === 'slow')) renderUpdateSheet('done');
       else if (!updateSheetOpen && !updateDismissed) {
         showUpdate(Object.assign({}, updateInfo, { downloaded: true, update: s }), { auto: true });
       }
@@ -1373,14 +1422,14 @@
     if (state === 'error') {
       updateInfo.downloaded = false;
       updateErrorText = s.error || '下载更新失败，请重试';
-      if (updateSheetOpen && updateSheetMode === 'downloading') renderUpdateSheet('error');
+      if (updateSheetOpen && (updateSheetMode === 'downloading' || updateSheetMode === 'slow')) renderUpdateSheet('error');
       else if (!updateSheetOpen && !updateDismissed) showUpdate(updateInfo, { auto: true });
       updateUpdateRow();
       return;
     }
     if (state === 'canceled') {
       updateInfo.downloaded = false;
-      if (updateSheetOpen && updateSheetMode === 'downloading') {
+      if (updateSheetOpen && (updateSheetMode === 'downloading' || updateSheetMode === 'slow')) {
         closeSheet();
         toast('已取消更新下载');
       }
@@ -1390,21 +1439,116 @@
     updateUpdateRow();
   }
 
-  async function skipCurrentUpdate() {
+  function ignoreCurrentUpdate() {
     const info = updateInfo;
     if (!info) return;
-    const btn = $('updSkip');
+    // 只忽略本次提醒；下次启动或手动检查更新时仍会显示版本和更新内容
+    updateDismissed = true;
+    updateUpdateRow();
+    closeSheet();
+    toast('已忽略 v' + info.latest + '，下次检查更新仍会提醒');
+  }
+
+  async function chooseManualUpdate() {
+    const info = updateInfo;
+    if (!info) return;
+    const btn = $('updSlowManual');
+    const auto = $('updSlowAuto');
     if (btn) btn.disabled = true;
+    if (auto) auto.disabled = true;
     try {
-      await api('/api/update/skip', { version: info.latest });
-      info.skipped = true;
-      updateDismissed = true;
+      const r = await api('/api/update/cancel', {});
+      stopUpdatePolling();
+      updateInfo.update = Object.assign({}, updateInfo.update || {}, r);
+      if (r.state === 'done') {
+        updateInfo.downloaded = true;
+        if (updateSheetOpen) renderUpdateSheet('done');
+        updateUpdateRow();
+        return;
+      }
+      if (r.state === 'error') {
+        updateErrorText = r.error || '下载更新失败，请重试';
+        if (updateSheetOpen) renderUpdateSheet('error');
+        updateUpdateRow();
+        return;
+      }
+      updateInfo.downloaded = false;
+      if (updateSheetOpen) renderUpdateSheet('manual');
       updateUpdateRow();
-      closeSheet();
-      toast('已跳过 v' + info.latest + '，以后可在「我的 → 关于」手动检查更新');
     } catch (e) {
       if (btn) btn.disabled = false;
-      toast(e.message);
+      if (auto) auto.disabled = false;
+      toast(e.message || '切换手动更新失败，请重试');
+    }
+  }
+
+  async function continueSlowUpdate() {
+    const info = updateInfo;
+    if (!info) return;
+    const manual = $('updSlowManual');
+    const auto = $('updSlowAuto');
+    if (manual) manual.disabled = true;
+    if (auto) auto.disabled = true;
+    try {
+      const r = await api('/api/update/continue', {});
+      updateInfo.update = Object.assign({}, updateInfo.update || {}, r);
+      if (r.state === 'downloading') {
+        if (updateSheetOpen) renderUpdateSheet('downloading');
+        ensureUpdatePolling();
+        updateUpdateRow();
+      } else {
+        applyUpdateStatus(r);
+      }
+    } catch (e) {
+      if (manual) manual.disabled = false;
+      if (auto) auto.disabled = false;
+      toast(e.message || '继续更新失败，请重试');
+    }
+  }
+
+  let updateCopyTimer = 0;
+  function copyManualPassword() {
+    const info = updateInfo || {};
+    const pw = String(info.manualPassword || 'i5k0');
+    const btn = $('updCopyPw');
+    const hint = $('updPwHint');
+    const done = (ok) => {
+      if (btn) {
+        btn.textContent = ok ? '已复制' : '复制失败';
+        btn.disabled = false;
+      }
+      if (hint) {
+        hint.textContent = ok
+          ? '已复制密码，点「跳转」打开蓝奏云并粘贴密码。'
+          : '复制失败，请手动选中密码 ' + pw + ' 复制。';
+      }
+      clearTimeout(updateCopyTimer);
+      updateCopyTimer = setTimeout(() => {
+        if (btn) { btn.textContent = '复制密码'; btn.disabled = false; }
+        if (hint) hint.textContent = '复制密码后点「跳转」打开蓝奏云，粘贴密码即可下载。';
+      }, 2500);
+    };
+    const fallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = pw;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        done(!!ok);
+      } catch (_) {
+        done(false);
+      }
+    };
+    if (btn) btn.disabled = true;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(pw).then(() => done(true)).catch(fallback);
+    } else {
+      fallback();
     }
   }
 
@@ -1427,6 +1571,8 @@
       if (r.state === 'downloading') {
         if (updateSheetOpen) renderUpdateSheet('downloading');
         ensureUpdatePolling();
+      } else if (r.state === 'slow') {
+        if (updateSheetOpen) renderUpdateSheet('slow');
       } else if (r.state === 'done') {
         if (updateSheetOpen) renderUpdateSheet('done');
       } else if (r.state === 'error') {
@@ -1545,15 +1691,6 @@
     try {
       const r = await api('/api/check-update');
       if (r.hasUpdate) {
-        const u = r.update || {};
-        const downloading = u.state === 'downloading';
-        if (silent && r.skipped && !r.downloaded && !downloading) {
-          const prevUpdate = (updateInfo && updateInfo.update) || {};
-          updateInfo = Object.assign({}, updateInfo || {}, r, { hasUpdate: true });
-          updateInfo.update = Object.assign({}, prevUpdate, r.update || {});
-          updateUpdateRow();
-          return;
-        }
         showUpdate(r, { manual: !silent });
         updateUpdateRow();
         return;

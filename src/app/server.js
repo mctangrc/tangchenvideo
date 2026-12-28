@@ -26,6 +26,8 @@ const UPDATE_REPO = (process.env.VIDEOHUB_UPDATE_REPO || 'mctangrc/tangchenvideo
 const UPDATE_API = (process.env.VIDEOHUB_UPDATE_API || (`https://api.github.com/repos/${UPDATE_REPO}/releases?per_page=100`)).replace(/\/+$/, '');
 const UPDATE_PAGE = `https://github.com/${UPDATE_REPO}/releases`;
 const UPDATE_MIRROR_PREFIXES = ['https://ghproxy.net/', 'https://gh-proxy.com/'];
+const MANUAL_DOWNLOAD_URL = process.env.VIDEOHUB_MANUAL_DOWNLOAD_URL || 'https://wwawp.lanzouu.com/b01jtmhd7a';
+const MANUAL_DOWNLOAD_PASSWORD = 'i5k0';
 const envPositiveInt = (name, fallback) => {
   const n = parseInt(process.env[name], 10);
   return Number.isFinite(n) && n > 0 ? n : fallback;
@@ -35,7 +37,7 @@ const UPDATE_SLOW_WINDOW_MS = envPositiveInt('VIDEOHUB_UPDATE_WINDOW_MS', 3000);
 const UPDATE_SLOW_MIN_BPS = envPositiveInt('VIDEOHUB_UPDATE_MIN_BPS', 100 * 1024);
 const UPDATE_MONITOR_INTERVAL_MS = Math.max(100, Math.min(1000, Math.floor(UPDATE_SLOW_WARMUP_MS / 4)));
 const UPDATE_STALL_MS = envPositiveInt('VIDEOHUB_UPDATE_STALL_MS', 90000);
-const VERSION = '1.18.1';
+const VERSION = '1.19.0';
 const UPDATE_DIR = path.join(net.appDataDir(), 'updates');
 const BROWSER_PID_FILE = path.join(net.appDataDir(), 'browser.pid');
 // 桌面壳启动 node 时会带 --no-open；Win7 兼容版由 launcher 启动后自己打开浏览器
@@ -640,7 +642,7 @@ function cleanupOldUpdates() {
 
 function updateSnapshot() {
   const out = { ok: true, state: updateJob.state || 'idle' };
-  for (const k of ['version', 'assetName', 'assetType', 'total', 'received', 'percent', 'speed', 'error', 'via']) {
+  for (const k of ['version', 'assetName', 'assetType', 'total', 'received', 'percent', 'speed', 'error', 'via', 'message']) {
     if (updateJob[k] !== undefined) out[k] = updateJob[k];
   }
   return out;
@@ -854,6 +856,20 @@ async function runUpdateDownload(info, dest) {
     }
     // 所有线路都试过仍偏慢时，继续用观测到速度最快的线路完成下载（不再测速淘汰）
     if (bestSlow && !job.canceled) {
+      // 先询问用户是否改为手动更新；选择继续才用最快线路下完
+      job.state = 'slow';
+      job.speed = 0;
+      job.error = '';
+      job.message = '检测的速度过慢，是否手动更新';
+      job.via = bestSlow.cand.via;
+      const decision = await new Promise((resolve) => { updateSlowResolve = resolve; });
+      updateSlowResolve = null;
+      if (job.canceled || decision !== 'continue') throw new Error('canceled');
+      job.state = 'downloading';
+      job.message = '';
+      job.speed = 0;
+      job._lastAt = 0;
+      job._lastDone = 0;
       const cand = bestSlow.cand;
       job.via = cand.via;
       job.total = expected;
@@ -903,7 +919,7 @@ async function runUpdateDownload(info, dest) {
 
 function beginUpdateDownload(info) {
   if (restartingUpdate) throw new Error('正在安装更新');
-  if (updateJob.state === 'downloading') {
+  if (updateJob.state === 'downloading' || updateJob.state === 'slow') {
     if (updateJob.version === info.latest) return updateJob;
     throw new Error('已有更新正在下载');
   }
@@ -1041,6 +1057,7 @@ let lastBye = 0;
 let lastUpdateInfo = null;
 let lastUpdateAt = 0;
 let updateJob = { state: 'idle' };
+let updateSlowResolve = null;
 let updateAbort = null;
 let restartingUpdate = false;
 let launchedBrowserPid = 0;
@@ -1547,6 +1564,8 @@ const server = http.createServer(async (req, res) => {
           skipped: String(settings.skippedUpdateVersion || '') === info.latest,
           downloaded: hasUpdate && updateFileReady(info),
           update: updateSnapshot(),
+          manualUrl: MANUAL_DOWNLOAD_URL,
+          manualPassword: MANUAL_DOWNLOAD_PASSWORD,
           source: info.source,
           site: `https://github.com/${UPDATE_REPO}`,
         });
@@ -1583,16 +1602,34 @@ const server = http.createServer(async (req, res) => {
           releaseName: info.releaseName,
           publishedAt: info.publishedAt,
           updateMode: info.updateMode,
+          manualUrl: MANUAL_DOWNLOAD_URL,
+          manualPassword: MANUAL_DOWNLOAD_PASSWORD,
         });
       }
 
       case '/api/update/cancel': {
         const job = updateJob;
-        if (job.state === 'downloading') {
+        if (job.state === 'downloading' || job.state === 'slow') {
           job.canceled = true;
           job.state = 'canceled';
           job.error = '';
+          const resolve = updateSlowResolve;
+          updateSlowResolve = null;
+          if (resolve) resolve('cancel');
           try { if (updateAbort) updateAbort.abort(); } catch (_) {}
+        }
+        return sendJSON(res, updateSnapshot());
+      }
+
+      case '/api/update/continue': {
+        const job = updateJob;
+        if (job.state === 'slow') {
+          job.state = 'downloading';
+          job.error = '';
+          job.message = '';
+          const resolve = updateSlowResolve;
+          updateSlowResolve = null;
+          if (resolve) resolve('continue');
         }
         return sendJSON(res, updateSnapshot());
       }
