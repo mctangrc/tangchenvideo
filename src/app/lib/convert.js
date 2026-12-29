@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
 const net = require('./net');
 
 const VIDEO_EXT = new Set(['mp4', 'mkv', 'mov', 'webm', 'avi', 'flv', 'm4v', 'wmv', 'ts', 'mpg', 'mpeg', '3gp']);
@@ -101,7 +102,11 @@ function describe(f) {
   return { id: f.id, label: f.label, desc: f.desc, ext: f.ext };
 }
 
-function createConverter(getFfmpeg) {
+function createConverter(getFfmpeg, options) {
+  const opts = options || {};
+  const notify = (job) => {
+    try { if (typeof opts.onDone === 'function') opts.onDone(job); } catch (_) {}
+  };
   let encoderSet = null;
   let encoderLoading = null;
   const jobs = new Map();
@@ -123,16 +128,20 @@ function createConverter(getFfmpeg) {
       }
       let stdout = '';
       let stderr = '';
+      const outDec = new StringDecoder('utf8');
+      const errDec = new StringDecoder('utf8');
       let timer = null;
       if (timeoutMs) timer = setTimeout(() => { try { child.kill(); } catch (_) {} }, timeoutMs);
-      child.stdout.on('data', (c) => { stdout += c.toString('utf8'); });
-      child.stderr.on('data', (c) => { stderr += c.toString('utf8'); });
+      child.stdout.on('data', (c) => { stdout += outDec.write(c); });
+      child.stderr.on('data', (c) => { stderr += errDec.write(c); });
       child.on('error', (e) => {
         if (timer) clearTimeout(timer);
         resolve({ code: -1, stdout, stderr: String((e && e.message) || e) });
       });
       child.on('close', (code) => {
         if (timer) clearTimeout(timer);
+        stdout += outDec.end();
+        stderr += errDec.end();
         resolve({ code, stdout, stderr });
       });
     });
@@ -264,10 +273,12 @@ function createConverter(getFfmpeg) {
     const child = spawn(exe, args, { windowsHide: true });
     let stdoutBuf = '';
     let stderr = '';
+    const outDec = new StringDecoder('utf8');
+    const errDec = new StringDecoder('utf8');
     const duration = info.duration;
 
     child.stdout.on('data', (chunk) => {
-      stdoutBuf += chunk.toString('utf8');
+      stdoutBuf += outDec.write(chunk);
       let idx;
       while ((idx = stdoutBuf.indexOf('\n')) >= 0) {
         const line = stdoutBuf.slice(0, idx).trim();
@@ -280,13 +291,14 @@ function createConverter(getFfmpeg) {
       }
     });
     child.stderr.on('data', (chunk) => {
-      stderr += chunk.toString('utf8');
+      stderr += errDec.write(chunk);
       if (stderr.length > 20000) stderr = stderr.slice(-20000);
     });
 
     await new Promise((resolve, reject) => {
       child.on('error', reject);
       child.on('close', (code) => {
+        stderr += errDec.end();
         if (code === 0) resolve();
         else {
           const tail = stderr.split(/\r?\n/).filter(Boolean).slice(-2).join(' | ');
@@ -312,6 +324,8 @@ function createConverter(getFfmpeg) {
     job.state = 'done';
     job.percent = 100;
     job.out = finalPath;
+    job.finishedAt = Date.now();
+    notify(job);
     const timer = setTimeout(() => jobs.delete(job.id), 10 * 60 * 1000);
     if (timer.unref) timer.unref();
   }
@@ -353,14 +367,16 @@ function createConverter(getFfmpeg) {
     const job = {
       id, state: 'running', percent: -1, name: path.basename(filePath),
       format: def.label, formatId, ext: def.ext, mode,
-      source: filePath, out: finalPath, error: '',
+      source: filePath, out: finalPath, error: '', startedAt: Date.now(),
     };
     jobs.set(id, job);
 
     execute(job, filePath, tmpPath, finalPath, info, def, mode).catch((e) => {
       job.state = 'fail';
       job.error = (e && e.message) ? e.message : String(e);
+      job.finishedAt = Date.now();
       try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) {}
+      notify(job);
     });
 
     return { id: job.id, name: job.name, out: job.out };

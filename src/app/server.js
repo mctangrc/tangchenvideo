@@ -37,7 +37,7 @@ const UPDATE_SLOW_WINDOW_MS = envPositiveInt('VIDEOHUB_UPDATE_WINDOW_MS', 3000);
 const UPDATE_SLOW_MIN_BPS = envPositiveInt('VIDEOHUB_UPDATE_MIN_BPS', 100 * 1024);
 const UPDATE_MONITOR_INTERVAL_MS = Math.max(100, Math.min(1000, Math.floor(UPDATE_SLOW_WARMUP_MS / 4)));
 const UPDATE_STALL_MS = envPositiveInt('VIDEOHUB_UPDATE_STALL_MS', 90000);
-const VERSION = '1.19.0';
+const VERSION = '1.20.0';
 const UPDATE_DIR = path.join(net.appDataDir(), 'updates');
 const BROWSER_PID_FILE = path.join(net.appDataDir(), 'browser.pid');
 // 桌面壳启动 node 时会带 --no-open；Win7 兼容版由 launcher 启动后自己打开浏览器
@@ -47,7 +47,7 @@ const NODE_MAJOR = parseInt((process.versions.node || '0').split('.')[0], 10) ||
 // 小红书搜索走 bws 网页网关，不依赖签名库，Node 13 也能用。
 const PLATFORM_SEARCH = NODE_MAJOR >= 20;
 const XHS_SEARCH = true;
-// 底部导航样式：默认「浮岛让位」，其他样式可在「我的 → 外观」里切换
+// 底部导航样式：默认「浮岛让位」，其他样式可在「我的 → 个性化」里切换
 const NAV_STYLES = ['stretch', 'island', 'line', 'lens', 'flip', 'orbit', 'bookmark', 'spotlight', 'dual', 'stream'];
 
 // ── 配置 ──
@@ -122,7 +122,8 @@ async function warmCookies() {
 }
 
 function cookiesFile() {
-  if (!(settings.douyinCookie || '').trim() && !(settings.xhsCookie || '').trim()) return '';
+  // yt-dlp 的部分站点（如西瓜）只有在显式传入 --cookies 时才会尝试完整解析。
+  // 即使没有登录 Cookie，也写一个仅含文件头的 cookies.txt，避免误回退成图片。
   const lines = ['# Netscape HTTP Cookie File'];
   const write = (domain, raw) => {
     if (!(raw || '').trim()) return;
@@ -135,6 +136,7 @@ function cookiesFile() {
   };
   write('.douyin.com', settings.douyinCookie);
   write('.xiaohongshu.com', settings.xhsCookie);
+  write('.bilibili.com', settings.biliCookie);
   const f = path.join(net.appDataDir(), 'cookies.txt');
   try { fs.writeFileSync(f, lines.join('\n') + '\n'); return f; } catch (_) { return ''; }
 }
@@ -143,9 +145,27 @@ function cookiesFile() {
 const HISTORY_FILE = path.join(net.appDataDir(), 'history.json');
 const wrapperEvents = [];
 let history = [];
+function cleanHistoryTitle(raw, fallback) {
+  let title = String(raw == null ? '' : raw)
+    .replace(/\uFFFD+/g, '')
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!title) title = String(fallback || '视频').trim() || '视频';
+  if (title.length > 180) title = title.slice(0, 179) + '…';
+  return title;
+}
+function normalizeHistoryRecord(rec) {
+  if (!rec || typeof rec !== 'object') return rec;
+  const out = Object.assign({}, rec);
+  out.title = cleanHistoryTitle(out.title, out.out ? path.basename(out.out) : (out.site || '视频'));
+  out.msg = String(out.msg || '').replace(/\uFFFD+/g, '').slice(0, 500);
+  out.author = String(out.author || '').replace(/\uFFFD+/g, '').slice(0, 120);
+  return out;
+}
 try {
   const raw = JSON.parse(fs.readFileSync(HISTORY_FILE, 'utf8'));
-  if (Array.isArray(raw)) history = raw.slice(0, 200);
+  if (Array.isArray(raw)) history = raw.slice(0, 200).map(normalizeHistoryRecord);
 } catch (_) {}
 
 let historyTimer = null;
@@ -210,7 +230,7 @@ function recordTask(t) {
   const kind = (t.quality && t.quality.kind) || '';
   const rec = {
     id: t.id,
-    title: (t.item && t.item.title) || '',
+    title: cleanHistoryTitle(t.item && t.item.title, t.out ? path.basename(t.out) : '视频'),
     site: (t.item && t.item.site) || '',
     author: (t.item && t.item.author) || '',
     pageUrl: (t.item && t.item.pageUrl) || '',
@@ -243,7 +263,43 @@ const ctx = {
 };
 
 const manager = new dl.Manager(ctx);
-const converter = createConverter(ffmpeg);
+
+// ── 格式转换记录（跨重启保留） ──
+const CONVERT_HISTORY_FILE = path.join(net.appDataDir(), 'convert-history.json');
+let convertHistory = [];
+try {
+  const raw = JSON.parse(fs.readFileSync(CONVERT_HISTORY_FILE, 'utf8'));
+  if (Array.isArray(raw)) convertHistory = raw.slice(0, 50);
+} catch (_) {}
+let convertHistoryTimer = null;
+function saveConvertHistory() {
+  clearTimeout(convertHistoryTimer);
+  convertHistoryTimer = setTimeout(() => {
+    try { fs.writeFileSync(CONVERT_HISTORY_FILE, JSON.stringify(convertHistory.slice(0, 50), null, 2)); } catch (_) {}
+  }, 250);
+  if (convertHistoryTimer.unref) convertHistoryTimer.unref();
+}
+function recordConversion(job) {
+  if (!job || !job.id || !['done', 'fail'].includes(job.state)) return;
+  const rec = {
+    id: job.id,
+    name: cleanHistoryTitle(job.name || path.basename(job.source || '') || (job.state === 'done' ? '转换完成' : '转换失败'), '转换任务'),
+    format: job.format || '',
+    formatId: job.formatId || '',
+    ext: job.ext || '',
+    mode: job.mode || 'save',
+    source: job.source || '',
+    out: job.state === 'done' ? (job.out || '') : '',
+    state: job.state,
+    error: job.state === 'fail' ? String(job.error || '转换失败').slice(0, 500) : '',
+    warning: job.warning || '',
+    time: job.finishedAt || Date.now(),
+  };
+  convertHistory = [rec, ...convertHistory.filter((x) => x.id !== rec.id)].slice(0, 50);
+  saveConvertHistory();
+}
+
+const converter = createConverter(ffmpeg, { onDone: recordConversion });
 const CONVERT_EXT = new Set([...VIDEO_EXT, ...AUDIO_EXT, ...IMAGE_EXT]);
 const editor = createEditor(ffmpeg, () => settings);
 let uninstalling = false;
@@ -397,12 +453,77 @@ async function resolveText(text) {
     }
   }
 
+  if (sites.haokanLooksLike(text)) return sites.haokanResolve(text);
+
   const link = /(https?:\/\/[^\s，,。；;、]+)/.exec(text);
   if (!link) throw new Error('没识别出链接，试试直接搜索关键词');
-  if (ytdlp()) {
-    try { return await dl.ytdlpProbe(ctx, link[1]); } catch (_) {}
+  const directVideo = /\.(mp4|webm|mov|m4v)(?:[?#]|$)/i.exec(link[1]);
+  if (directVideo) {
+    let name = '';
+    try { name = decodeURIComponent(new URL(link[1]).pathname.split('/').filter(Boolean).pop() || ''); } catch (_) {}
+    return {
+      site: '视频直链', id: link[1], title: name || '视频直链', author: hostOfLink(link[1]),
+      cover: '', pageUrl: link[1], duration: -1, extra: '直接下载', desc: '',
+      _video: { qualities: [{
+        label: '原画', kind: 'file', urls: [link[1]], ext: directVideo[1].toLowerCase(), height: 0,
+      }] },
+    };
   }
-  return imageItem(link[1]);
+  let ytErr = null;
+  if (ytdlp()) {
+    try { return await dl.ytdlpProbe(ctx, link[1]); } catch (e) { ytErr = e; }
+  }
+  // 已知视频平台解析失败时，直接给出对应平台的原因，避免把页面广告 / 预告片当成原视频。
+  // 只有未识别的网页才尝试从 HTML 里提取内嵌视频，再考虑图片图集。
+  const knownVideo = isKnownVideoLink(link[1]);
+  if (!knownVideo) {
+    let pageItem = null;
+    try { pageItem = await sites.pageVideoProbe(link[1]); } catch (_) {}
+    if (pageItem) return pageItem;
+  }
+  if (knownVideo) {
+    throw new Error(friendlyParseError(link[1], ytErr));
+  }
+  try { return await imageItem(link[1]); } catch (e) {
+    if (ytErr) throw new Error(friendlyParseError(link[1], ytErr));
+    throw e;
+  }
+}
+
+function hostOfLink(link) {
+  try { return new URL(link).hostname.toLowerCase(); } catch (_) { return ''; }
+}
+function isKnownVideoLink(link) {
+  const h = hostOfLink(link);
+  return ['iqiyi.com', 'youku.com', 'v.qq.com', 'film.qq.com', 'vip.qq.com', 'mgtv.com',
+    'ixigua.com', 'haokan.baidu.com', 'weibo.com', 'weibo.cn', 'cctv.com', 'cntv.cn',
+    'bilibili.com', 'b23.tv', 'douyin.com', 'iesdouyin.com', 'xiaohongshu.com', 'kuaishou.com']
+    .some((d) => h === d || h.endsWith('.' + d));
+}
+function friendlyParseError(link, err) {
+  const h = hostOfLink(link);
+  const msg = String((err && err.message) || '');
+  if (h.includes('iqiyi.com')) {
+    if (/can't find any video|not available|404/i.test(msg)) return '爱奇艺没有找到可下载的视频；可能是会员 / 地区限制、链接已失效，或需要登录 Cookie';
+    return '爱奇艺解析失败：' + (msg.replace(/^yt-dlp 出错：/, '').slice(0, 180) || '平台暂时限制了下载');
+  }
+  if (h.includes('youku.com')) {
+    if (/-6004/.test(msg)) return '优酷提示该视频存在版权或账号限制，当前无法解析下载';
+    return '优酷解析失败：' + (msg.replace(/^yt-dlp 出错：/, '').slice(0, 180) || '平台暂时限制了下载');
+  }
+  if (h.includes('ixigua.com')) {
+    return '西瓜视频需要登录状态或当前接口受限；可先在「平台登录」填入抖音 Cookie，再重新解析';
+  }
+  if (h.includes('weibo.com') || h.includes('weibo.cn')) {
+    return '微博解析失败：可能需要登录 Cookie，或该微博视频不对外公开';
+  }
+  if (h.includes('v.qq.com') || h.includes('film.qq.com') || h.includes('vip.qq.com')) {
+    return '腾讯视频解析失败：可能是会员 / 版权限制或链接已失效';
+  }
+  if (h.includes('mgtv.com')) return '芒果TV解析失败：可能是会员 / 版权限制或链接已失效';
+  if (h.includes('cctv.com') || h.includes('cntv.cn')) return '央视网解析失败：请确认是视频播放页链接，而不是栏目或直播页';
+  if (h.includes('haokan.baidu.com')) return '好看视频解析失败：页面可能已改版或链接已失效';
+  return '这个视频暂时无法解析：' + (msg.replace(/^yt-dlp 出错：/, '').slice(0, 160) || '平台限制了下载');
 }
 
 // 多行（多个链接）批量解析，返回 { items, errors }
@@ -453,6 +574,9 @@ async function imageItem(link) {
 }
 
 async function qualitiesFor(item) {
+  if (item && item._video && Array.isArray(item._video.qualities) && item._video.qualities.length) {
+    return item._video.qualities;
+  }
   if (item.site === '网页图片') {
     const imgs = await sites.scanImages(item.pageUrl);
     if (!imgs.length) throw new Error('这个页面里没找到图片');
@@ -544,12 +668,14 @@ async function getGithubUpdate() {
   const setupAsset = releaseAssetInfo(assets, `VideoHub-${latest}-Setup-${suffix}.exe`);
   const portableAsset = releaseAssetInfo(assets, `VideoHub-${latest}-Portable-${suffix}.zip`);
   const installed = isInstalledApp();
-  let updateMode = installed ? 'setup' : 'portable';
-  let asset = updateMode === 'setup' ? setupAsset : portableAsset;
-  // 安装版缺少安装包时可退回到便携包；便携版不会自动改用安装版，避免把便携版装进系统目录
-  if (!asset && updateMode === 'setup' && portableAsset) {
-    updateMode = 'portable';
-    asset = portableAsset;
+  // 自动更新统一优先使用便携包覆盖安装目录：不需要再启动 NSIS，
+  // 不弹安装向导、不重建快捷方式，也更不容易被旧版本进程占用文件卡住。
+  // 只有发布里没有便携包时才退回安装包。
+  let updateMode = 'portable';
+  let asset = portableAsset;
+  if (!asset && setupAsset) {
+    updateMode = 'setup';
+    asset = setupAsset;
   }
   const htmlUrl = /^https?:\/\//i.test(String(rel.html_url || '')) ? String(rel.html_url) : UPDATE_PAGE;
   return {
@@ -976,6 +1102,7 @@ async function launchUpdateInstaller(info) {
     '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script,
     '-TargetDir', ROOT, '-Package', file, '-Mode', info.updateMode,
     '-WaitPid', String(process.pid), '-Shell', SHELL_MODE,
+    '-ExpectVersion', String(info.latest || ''),
     '-LogFile', path.join(UPDATE_DIR, 'update.log'),
   ];
   if (SHELL_MODE === 'webview') args.push('-WrapperPid', String(process.ppid || 0));
@@ -1018,10 +1145,20 @@ const sendJSON = (res, obj) => send(res, 200, JSON.stringify(obj));
 
 function readBody(req) {
   return new Promise((resolve) => {
-    let data = '';
-    req.on('data', (c) => { data += c; if (data.length > 4 << 20) req.destroy(); });
+    const chunks = [];
+    let size = 0, tooBig = false;
+    req.on('data', (c) => {
+      if (tooBig) return;
+      size += c.length;
+      if (size > (4 << 20)) { tooBig = true; chunks.length = 0; return; }
+      chunks.push(c);
+    });
     req.on('end', () => {
-      try { resolve(data ? JSON.parse(data) : {}); } catch (e) { resolve({}); }
+      if (tooBig) { resolve({}); return; }
+      try {
+        const data = Buffer.concat(chunks).toString('utf8');
+        resolve(data ? JSON.parse(data) : {});
+      } catch (e) { resolve({}); }
     });
   });
 }
@@ -1498,6 +1635,29 @@ const server = http.createServer(async (req, res) => {
         const job = converter.status(id);
         if (!job) return sendJSON(res, { ok: false, error: '转换任务不存在或已过期' });
         return sendJSON(res, { ok: true, ...job });
+      }
+
+      case '/api/convert/history': {
+        const items = convertHistory.map((x) => {
+          const item = Object.assign({}, x);
+          if (item.state === 'done' && item.out) {
+            try { item.exists = fs.statSync(item.out).isFile(); } catch (_) { item.exists = false; }
+            if (!item.exists) item.missing = true;
+          }
+          return item;
+        });
+        return sendJSON(res, { ok: true, items });
+      }
+
+      case '/api/convert/history/clear': {
+        const body = await readBody(req);
+        if (body.id) {
+          convertHistory = convertHistory.filter((x) => x.id !== body.id);
+        } else {
+          convertHistory = [];
+        }
+        try { fs.writeFileSync(CONVERT_HISTORY_FILE, JSON.stringify(convertHistory, null, 2)); } catch (_) {}
+        return sendJSON(res, { ok: true, items: convertHistory });
       }
 
       case '/api/edit/probe': {

@@ -44,6 +44,10 @@ static ICoreWebView2* g_loginWebview = nullptr;
 static std::wstring g_loginPlatform;
 static std::wstring g_loginUrl;
 static bool g_loginSending = false;
+static bool g_loginNeedNavigate = false;
+static ULONGLONG g_loginReadyAt = 0;
+static ULONGLONG g_loginNextPollAt = 0;
+static bool g_forceClose = false;
 
 static void WebViewFailed();
 static void AddTrayIcon();
@@ -498,6 +502,10 @@ public:
         StartPlatformLogin(L"xhs");
       } else if (s == L"quitApp") {
         if (g_hwnd) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
+      } else if (s == L"quitForUpdate") {
+        // 更新程序已经启动，必须立即退出，不能被「还有下载任务」的确认框拦住。
+        g_forceClose = true;
+        if (g_hwnd) PostMessageW(g_hwnd, WM_CLOSE, 0, 0);
       }
     }
     return S_OK;
@@ -636,6 +644,70 @@ static void PositionLoginChildren(HWND hwnd) {
   }
 }
 
+static void FinishPlatformLogin(const std::wstring& platform, const std::wstring& cookie) {
+  if (cookie.empty()) return;
+  if (g_webview) {
+    std::wstring payload = L"cookies:" + platform + L"\n" + cookie;
+    g_webview->PostWebMessageAsString(payload.c_str());
+  }
+  if (g_loginHwnd && IsWindow(g_loginHwnd)) PostMessageW(g_loginHwnd, WM_CLOSE, 0, 0);
+  ShowMainWindow();
+}
+
+static const wchar_t* kXhsLoginCheckJs =
+    L"(() => { try {"
+    L" const u = window.__INITIAL_STATE__ && window.__INITIAL_STATE__.user;"
+    L" if (!u) return 0;"
+    L" const info = u.userInfo && (u.userInfo.value || u.userInfo);"
+    L" if (info && info.guest) return 0;"
+    L" if (u.loggedIn === true) return 1;"
+    L" if (info && (info.userId || info.user_id || info.nickname || info.nickName || info.userName)) return 1;"
+    L" return 0;"
+    L"} catch (e) { return 0; } })()";
+
+// 只凭 Cookie 名字判断会把小红书的游客会话误当成登录成功。
+// 这里读取页面已经注水的登录态，确认不是 guest 后才接受 Cookie。
+class LoginVerifyHandler : public ICoreWebView2ExecuteScriptCompletedHandler {
+  LONG m_ref = 1;
+  std::wstring m_platform;
+  std::wstring m_cookie;
+  HWND m_owner;
+  bool m_manual;
+public:
+  LoginVerifyHandler(const std::wstring& platform, const std::wstring& cookie, HWND owner, bool manual)
+      : m_platform(platform), m_cookie(cookie), m_owner(owner), m_manual(manual) {}
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (riid == IID_IUnknown || riid == IID_ICoreWebView2ExecuteScriptCompletedHandler) {
+      *ppv = this; AddRef(); return S_OK;
+    }
+    *ppv = nullptr; return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return (ULONG)InterlockedIncrement(&m_ref); }
+  ULONG STDMETHODCALLTYPE Release() override {
+    LONG n = InterlockedDecrement(&m_ref);
+    if (n == 0) delete this;
+    return (ULONG)n;
+  }
+  HRESULT STDMETHODCALLTYPE Invoke(HRESULT errorCode, LPCWSTR resultJson) override {
+    if (!m_owner || m_owner != g_loginHwnd || !IsWindow(m_owner)) return S_OK;
+    bool loggedIn = SUCCEEDED(errorCode) && resultJson && (std::wstring(resultJson) == L"1");
+    g_loginSending = false;
+    if (loggedIn) {
+      FinishPlatformLogin(m_platform, m_cookie);
+      return S_OK;
+    }
+    if (IsWindow(m_owner)) {
+      SetDlgItemTextW(m_owner, 1000, L"还没有检测到登录成功，请继续在页面里完成登录…");
+    }
+    if (m_manual) {
+      MessageBoxW(m_owner, L"还没有检测到登录成功。\n\n请先在打开的页面里登录小红书（不是游客状态），再点「立即保存 Cookie」。",
+                  L"视频聚合下载器", MB_OK | MB_ICONINFORMATION);
+    }
+    return S_OK;
+  }
+};
+
 class LoginCookieHandler : public ICoreWebView2GetCookiesCompletedHandler {
   LONG m_ref = 1;
   std::wstring m_platform;
@@ -702,12 +774,13 @@ public:
       return S_OK;
     }
     if (cookie.empty()) return S_OK;
-    if (g_webview) {
-      std::wstring payload = L"cookies:" + m_platform + L"\n" + cookie;
-      g_webview->PostWebMessageAsString(payload.c_str());
+    if (m_platform == L"xhs" && g_loginWebview) {
+      // 先保留发送状态，等页面脚本确认登录态后再接收 Cookie。
+      g_loginSending = true;
+      g_loginWebview->ExecuteScript(kXhsLoginCheckJs, new LoginVerifyHandler(m_platform, cookie, m_owner, m_manual));
+      return S_OK;
     }
-    PostMessageW(m_owner, WM_CLOSE, 0, 0);
-    ShowMainWindow();
+    FinishPlatformLogin(m_platform, cookie);
     return S_OK;
   }
 };
@@ -780,7 +853,19 @@ public:
       }
       EventRegistrationToken token;
       g_loginWebview->add_NewWindowRequested(new NewWindowHandler(), &token);
-      g_loginWebview->Navigate(g_loginUrl.c_str());
+      // 登录窗口和主窗口共用 WebView2 数据目录。打开前清掉旧 Cookie，
+      // 否则上一次登录留下的 SESSDATA / web_session 会让窗口刚打开就自动关闭。
+      ICoreWebView2_2* wv2 = nullptr;
+      if (SUCCEEDED(g_loginWebview->QueryInterface(IID_ICoreWebView2_2, (void**)&wv2)) && wv2) {
+        ICoreWebView2CookieManager* cm = nullptr;
+        if (SUCCEEDED(wv2->get_CookieManager(&cm)) && cm) {
+          cm->DeleteAllCookies();
+          cm->Release();
+        }
+        wv2->Release();
+      }
+      g_loginNeedNavigate = true;
+      g_loginReadyAt = GetTickCount64() + 1200;
     }
     controller->put_IsVisible(TRUE);
     return S_OK;
@@ -814,7 +899,7 @@ static LRESULT CALLBACK LoginWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
       HFONT font = (HFONT)GetStockObject(DEFAULT_GUI_FONT);
       if (text) SendMessageW(text, WM_SETFONT, (WPARAM)font, TRUE);
       if (btn) SendMessageW(btn, WM_SETFONT, (WPARAM)font, TRUE);
-      SetTimer(hwnd, 1, 1500, nullptr);
+      SetTimer(hwnd, 1, 250, nullptr);
       return 0;
     }
     case WM_SIZE:
@@ -827,7 +912,19 @@ static LRESULT CALLBACK LoginWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
       return 0;
     }
     case WM_TIMER:
-      if (wParam == 1) RequestLoginCookies(false);
+      if (wParam == 1) {
+        ULONGLONG now = GetTickCount64();
+        if (g_loginNeedNavigate) {
+          if (g_loginWebview && now >= g_loginReadyAt) {
+            g_loginNeedNavigate = false;
+            g_loginNextPollAt = now + 2500;
+            g_loginWebview->Navigate(g_loginUrl.c_str());
+          }
+        } else if (g_loginWebview && now >= g_loginNextPollAt) {
+          g_loginNextPollAt = now + 1200;
+          RequestLoginCookies(false);
+        }
+      }
       return 0;
     case WM_COMMAND:
       if (LOWORD(wParam) == 1001 && HIWORD(wParam) == BN_CLICKED) RequestLoginCookies(true);
@@ -868,16 +965,11 @@ static void StartPlatformLogin(const std::wstring& platform) {
     MsgError(L"无法打开登录窗口：WebView2 运行环境不可用。\r\n\r\n可以继续在设置里手动粘贴 Cookie。");
     return;
   }
+  // 每次重新打开一个干净的登录窗口，避免复用旧页面和旧 Cookie。
   if (g_loginHwnd) {
-    bool changed = g_loginPlatform != platform;
-    g_loginPlatform = platform;
-    g_loginUrl = url;
-    SetWindowTextW(g_loginHwnd, title.c_str());
-    if (IsIconic(g_loginHwnd)) ShowWindow(g_loginHwnd, SW_RESTORE);
-    else ShowWindow(g_loginHwnd, SW_SHOW);
-    SetForegroundWindow(g_loginHwnd);
-    if (changed && g_loginWebview) g_loginWebview->Navigate(url.c_str());
-    return;
+    HWND old = g_loginHwnd;
+    g_loginHwnd = nullptr;
+    DestroyWindow(old);
   }
   if (!EnsureLoginClass()) {
     MsgError(L"登录窗口注册失败。");
@@ -895,6 +987,9 @@ static void StartPlatformLogin(const std::wstring& platform) {
   g_loginPlatform = platform;
   g_loginUrl = url;
   g_loginSending = false;
+  g_loginNeedNavigate = false;
+  g_loginReadyAt = 0;
+  g_loginNextPollAt = 0;
   g_loginHwnd = CreateWindowExW(0, L"VideoHubLoginWindow", title.c_str(), WS_OVERLAPPEDWINDOW,
                                 x, y, w, h, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
   if (!g_loginHwnd) {
@@ -950,9 +1045,9 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
   }
   switch (msg) {
     case WM_SIZE:
+      // 最小化时交给系统正常处理，保留任务栏图标；托盘图标也仍然可用。
       if (wParam == SIZE_MINIMIZED) {
         AddTrayIcon();
-        ShowWindow(hwnd, SW_HIDE);
         return 0;
       }
       if (g_controller) {
@@ -996,7 +1091,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
       return 0;
     }
     case WM_CLOSE: {
-      int active = g_browserFallback ? 0 : GetActiveCount();
+      int active = g_forceClose ? 0 : (g_browserFallback ? 0 : GetActiveCount());
       if (active > 0) {
         wchar_t text[256];
         swprintf(text, 256, L"还有 %d 个下载任务没有完成，退出会中断下载。\r\n\r\n仍然退出吗？", active);

@@ -21,7 +21,7 @@
     </svg>
     <div class="bname">
       <b>视频聚合下载器</b>
-      <small id="ver">v1.19.0</small>
+      <small id="ver">v1.20.0</small>
     </div>
   </div>
   <div class="top-right">
@@ -373,6 +373,15 @@
         <span id="convertLastText"></span>
         <button id="btnConvertOpen" class="btn ghost sm" type="button">打开位置</button>
       </div>
+      <div class="convert-records" id="convertRecords">
+        <div class="convert-records-head">
+          <b>转换记录</b>
+          <button id="btnClearConvertRecords" class="btn ghost sm" type="button">清空记录</button>
+        </div>
+        <div id="convertRecordList" class="convert-record-list">
+          <div class="convert-record-empty">转换完成后会记录在这里，重启软件也不会消失。</div>
+        </div>
+      </div>
       <div class="convert-notes">
         视频可转 MP4 / MKV / MOV / WebM / AVI / FLV / GIF；音频可转 MP3 / M4A / WAV / FLAC / OGG / OPUS / AAC；图片可转 JPG / PNG / WebP / BMP / GIF / TIFF。
       </div>
@@ -382,149 +391,180 @@
   <!-- ───────────── 我的 ───────────── -->
   <section class="page" id="page-me">
     <div class="me">
-      <div class="me-card guide-entry">
-        <div class="guide-entry-copy">
-          <h3>新手引导</h3>
-          <p>第一次使用？花一分钟了解搜索、下载、登录和常用工具。</p>
+      <div class="me-head">
+        <div>
+          <h2>我的</h2>
+          <p>下载、登录、外观和关于都在这里，更改会自动保存。</p>
         </div>
-        <button id="btnShowGuide" class="btn ghost sm" type="button">查看新手指引</button>
+        <span class="me-autosave" id="meAutoSave">更改自动保存</span>
       </div>
 
-      <div class="me-card">
-        <h3>外观</h3>
-        <div class="f">
-          <label>主题</label>
-          <div class="seg" id="themeSeg">
-            <button type="button" data-theme="auto">跟随系统</button>
-            <button type="button" data-theme="light">浅色</button>
-            <button type="button" data-theme="dark">深色</button>
+      <div class="me-menu" role="navigation" aria-label="设置分类">
+        <button type="button" data-me-jump="me-download"><b>下载设置</b><small>目录、并发、代理</small></button>
+        <button type="button" data-me-jump="me-platform"><b>平台登录</b><small>B站、抖音、小红书</small></button>
+        <button type="button" data-me-jump="me-personal"><b>个性化</b><small>主题、导航、背景</small></button>
+        <button type="button" data-me-jump="me-guide"><b>新手引导</b><small>一分钟上手</small></button>
+        <button type="button" data-me-jump="me-about"><b>关于</b><small>版本、更新、漏洞反馈</small></button>
+      </div>
+
+      <details class="me-card me-section" id="me-download" open>
+        <summary><span><b>下载设置</b><small>下载目录、并发数和网络代理</small></span><i aria-hidden="true"></i></summary>
+        <div class="me-section-body">
+          <div class="f">
+            <label>下载目录</label>
+            <div class="inline">
+              <input type="text" id="sDir" placeholder="保存视频和图片的文件夹">
+              <button type="button" id="btnPickDir" class="btn ghost sm">选择</button>
+              <button type="button" id="btnOpenDir" class="btn ghost sm">打开</button>
+            </div>
+            <small>视频和图片都存在这里，图片会单独建一个同名文件夹</small>
           </div>
-          <small>改完立即预览，点悬浮窗口里的「保存设置」后记住</small>
-        </div>
-        <div class="f">
-          <label>强调色</label>
-          <div class="swatches" id="accentRow">
-            <button type="button" class="sw" data-accent="blue" title="蓝色"></button>
-            <button type="button" class="sw" data-accent="purple" title="紫色"></button>
-            <button type="button" class="sw" data-accent="green" title="绿色"></button>
-            <button type="button" class="sw" data-accent="orange" title="橙色"></button>
-            <button type="button" class="sw" data-accent="pink" title="粉色"></button>
+          <div class="f">
+            <label>同时下载</label>
+            <input type="text" id="sConc" style="width:80px">
+            <small>同时下载几个任务，建议 3（1–8）</small>
+          </div>
+          <div class="f">
+            <label class="checkline"><input type="checkbox" id="sAutoOpen"> 下载完成后自动打开所在文件夹</label>
+          </div>
+          <div class="f">
+            <label>代理</label>
+            <input type="text" id="sProxy" placeholder="127.0.0.1:7890">
+            <small>留空直连</small>
           </div>
         </div>
-        <div class="f">
-          <label>底部导航样式</label>
-          <div class="nav-style-grid" id="navStyleRow"></div>
-          <small>默认「浮岛让位」，点选立即预览，保存设置后记住；共 10 种样式可选</small>
-        </div>
-        <div class="f">
-          <label>背景图片</label>
-          <div class="inline bg-row">
-            <span id="bgName" class="bg-name">未设置</span>
-            <button type="button" id="btnBgPick" class="btn ghost sm">导入图片</button>
-            <button type="button" id="btnBgClear" class="btn ghost sm hidden">移除</button>
+      </details>
+
+      <details class="me-card me-section" id="me-platform">
+        <summary><span><b>平台登录</b><small>B站 / 抖音 / 小红书的 Cookie 和快捷跳转</small></span><i aria-hidden="true"></i></summary>
+        <div class="me-section-body">
+          <div class="f">
+            <div class="cookie-head"><label>哔哩哔哩 Cookie</label><button id="btnLoginBili" class="btn ghost sm" type="button">登录并获取</button></div>
+            <textarea id="sBili" placeholder="SESSDATA=...; bili_jct=...;"></textarea>
+            <small id="biliCookieTip">点「登录并获取」登录后自动保存 Cookie；也可以手动粘贴。可解锁 1080P / 4K</small>
           </div>
-          <input type="file" id="bgFile" accept="image/png,image/jpeg,.png,.jpg,.jpeg" class="hidden">
-          <small>只支持 PNG / JPG 图片；保存设置后记住</small>
-        </div>
-        <div class="f hidden" id="liquidGlassRow">
-          <label class="checkline"><input type="checkbox" id="sLiquidGlass" checked> 液态玻璃</label>
-          <small>让界面卡片变成半透明毛玻璃效果；导入背景后默认开启</small>
-        </div>
-      </div>
-
-      <div class="me-card">
-        <h3>下载</h3>
-        <div class="f">
-          <label>下载目录</label>
-          <div class="inline">
-            <input type="text" id="sDir" placeholder="保存视频和图片的文件夹">
-            <button type="button" id="btnPickDir" class="btn ghost sm">选择</button>
-            <button type="button" id="btnOpenDir" class="btn ghost sm">打开</button>
+          <div class="f">
+            <div class="cookie-head"><label>抖音 Cookie</label><button id="btnLoginDouyin" class="btn ghost sm" type="button">登录并获取</button></div>
+            <textarea id="sDy" placeholder="ttwid=...; odin_tt=...;"></textarea>
+            <small id="douyinCookieTip">点「登录并获取」登录后自动保存整条 Cookie；也可以手动粘贴</small>
           </div>
-          <small>视频和图片都存在这里，图片会单独建一个同名文件夹</small>
-        </div>
-        <div class="f">
-          <label>同时下载</label>
-          <input type="text" id="sConc" style="width:80px">
-          <small>同时下载几个任务，建议 3（1–8）</small>
-        </div>
-        <div class="f">
-          <label class="checkline"><input type="checkbox" id="sAutoOpen"> 下载完成后自动打开所在文件夹</label>
-        </div>
-        <div class="f">
-          <label>代理</label>
-          <input type="text" id="sProxy" placeholder="127.0.0.1:7890">
-          <small>留空直连</small>
-        </div>
-      </div>
+          <div class="f">
+            <div class="cookie-head"><label>小红书 Cookie</label><button id="btnLoginXhs" class="btn ghost sm" type="button">登录并获取</button></div>
+            <textarea id="sXhs" placeholder="a1=...; web_session=...;"></textarea>
+            <small id="xhsCookieTip">点「登录并获取」登录后自动保存 Cookie；也可以手动粘贴</small>
+          </div>
 
-      <div class="me-card">
-        <h3>平台 Cookie</h3>
-        <div class="f">
-          <div class="cookie-head"><label>哔哩哔哩 Cookie</label><button id="btnLoginBili" class="btn ghost sm" type="button">登录并获取</button></div>
-          <textarea id="sBili" placeholder="SESSDATA=...; bili_jct=...;"></textarea>
-          <small id="biliCookieTip">点「登录并获取」登录后自动保存 Cookie；也可以手动粘贴。可解锁 1080P / 4K</small>
-        </div>
-        <div class="f">
-          <div class="cookie-head"><label>抖音 Cookie</label><button id="btnLoginDouyin" class="btn ghost sm" type="button">登录并获取</button></div>
-          <textarea id="sDy" placeholder="ttwid=...; odin_tt=...;"></textarea>
-          <small id="douyinCookieTip">点「登录并获取」登录后自动保存整条 Cookie；也可以手动粘贴</small>
-        </div>
-        <div class="f">
-          <div class="cookie-head"><label>小红书 Cookie</label><button id="btnLoginXhs" class="btn ghost sm" type="button">登录并获取</button></div>
-          <textarea id="sXhs" placeholder="a1=...; web_session=...;"></textarea>
-          <small id="xhsCookieTip">点「登录并获取」登录后自动保存 Cookie；也可以手动粘贴</small>
-        </div>
-      </div>
+          <div class="cookie-help">
+            <h3>Cookie 使用说明</h3>
+            <ol>
+              <li><b>什么时候需要：</b>B站登录后可解锁 1080P / 4K；抖音搜索需要登录；小红书搜索可以直接用，但下载笔记 / 视频和部分链接仍可能需要登录。B站不登录也能搜和下载（画质较低）；快手、微博等多数链接直接粘贴即可。</li>
+              <li><b>正常版最简单：</b>点上面的「登录并获取」，在弹出的登录窗口里登录；成功后会自动读取并保存 Cookie。若没有自动保存，点登录窗口顶部的「立即保存 Cookie」。</li>
+              <li><b>Win7 / 浏览器窗口版：</b>点「打开登录页」，登录后手动复制 Cookie 粘贴到上方对应输入框，粘贴后会自动保存。</li>
+              <li><b>手动找 Cookie：</b>浏览器登录后按 <code>F12</code> → <code>Network / 网络</code> → 刷新页面 → 点任意请求 → 在 Request Headers 里复制整段 <code>Cookie</code>。</li>
+              <li><b>注意：</b>Cookie 相当于登录凭证，只保存在本机配置文件里，不要发给别人。平台改版或过期后，重新登录或更新一次即可。</li>
+            </ol>
+          </div>
 
-      <div class="me-card cookie-help">
-        <h3>Cookie 使用说明</h3>
-        <ol>
-          <li><b>什么时候需要：</b>B站登录后可解锁 1080P / 4K；抖音搜索需要登录；小红书搜索可以直接用，但下载笔记 / 视频和部分链接仍可能需要登录。B站不登录也能搜和下载（画质较低）；快手、微博等多数链接直接粘贴即可。</li>
-          <li><b>正常版最简单：</b>点上面的「登录并获取」，在弹出的登录窗口里登录；成功后会自动读取并保存 Cookie。若没有自动保存，点登录窗口顶部的「立即保存 Cookie」。</li>
-          <li><b>Win7 / 浏览器窗口版：</b>点「打开登录页」，登录后手动复制 Cookie 粘贴到上方对应输入框，再点悬浮窗口里的「保存设置」。</li>
-          <li><b>手动找 Cookie：</b>浏览器登录后按 <code>F12</code> → <code>Network / 网络</code> → 刷新页面 → 点任意请求 → 在 Request Headers 里复制整段 <code>Cookie</code>。</li>
-          <li><b>注意：</b>Cookie 相当于登录凭证，只保存在本机配置文件里，不要发给别人。平台改版或过期后，重新登录或更新一次即可。</li>
-        </ol>
-      </div>
-
-      <div class="me-card">
-        <h3>平台快捷跳转</h3>
-        <div class="quick-links">
-          <a class="btn ghost sm" href="https://www.bilibili.com/" target="_blank" rel="noopener noreferrer">哔哩哔哩</a>
-          <a class="btn ghost sm" href="https://www.douyin.com/" target="_blank" rel="noopener noreferrer">抖音</a>
-          <a class="btn ghost sm" href="https://www.xiaohongshu.com/" target="_blank" rel="noopener noreferrer">小红书</a>
-          <a class="btn ghost sm" href="https://www.kuaishou.com/" target="_blank" rel="noopener noreferrer">快手</a>
-          <a class="btn ghost sm" href="https://weibo.com/" target="_blank" rel="noopener noreferrer">微博</a>
-          <a class="btn ghost sm" href="https://v.qq.com/" target="_blank" rel="noopener noreferrer">腾讯视频</a>
-          <a class="btn ghost sm" href="https://www.iqiyi.com/" target="_blank" rel="noopener noreferrer">爱奇艺</a>
-          <a class="btn ghost sm" href="https://www.youku.com/" target="_blank" rel="noopener noreferrer">优酷</a>
-          <a class="btn ghost sm" href="https://www.cctv.com/" target="_blank" rel="noopener noreferrer">央视网</a>
+          <div class="quick-links-wrap">
+            <h3>平台快捷跳转</h3>
+            <div class="quick-links">
+              <a class="btn ghost sm" href="https://www.bilibili.com/" target="_blank" rel="noopener noreferrer">哔哩哔哩</a>
+              <a class="btn ghost sm" href="https://www.douyin.com/" target="_blank" rel="noopener noreferrer">抖音</a>
+              <a class="btn ghost sm" href="https://www.xiaohongshu.com/" target="_blank" rel="noopener noreferrer">小红书</a>
+              <a class="btn ghost sm" href="https://www.kuaishou.com/" target="_blank" rel="noopener noreferrer">快手</a>
+              <a class="btn ghost sm" href="https://weibo.com/" target="_blank" rel="noopener noreferrer">微博</a>
+              <a class="btn ghost sm" href="https://v.qq.com/" target="_blank" rel="noopener noreferrer">腾讯视频</a>
+              <a class="btn ghost sm" href="https://www.iqiyi.com/" target="_blank" rel="noopener noreferrer">爱奇艺</a>
+              <a class="btn ghost sm" href="https://www.youku.com/" target="_blank" rel="noopener noreferrer">优酷</a>
+              <a class="btn ghost sm" href="https://www.cctv.com/" target="_blank" rel="noopener noreferrer">央视网</a>
+            </div>
+            <small class="edit-tip">点击会在浏览器中打开平台首页；要自动获取登录 Cookie，请用上面的「登录并获取」。</small>
+          </div>
         </div>
-        <small class="edit-tip">点击会在浏览器中打开平台首页；要自动获取登录 Cookie，请用上面的「登录并获取」。</small>
-      </div>
+      </details>
 
-      <div class="me-card">
-        <h3>关于</h3>
-        <div class="about-row"><span>版本</span><b id="meVer">v1.19.0</b>
-          <button id="btnCheckUpdate" class="btn ghost sm" type="button">检查更新</button></div>
-        <div class="about-row hidden" id="updateRow"><span>更新</span>
-          <span class="upd-inline"><b id="updateText"></b>
-          <button id="btnUpdateRow" class="btn ghost sm" type="button">查看</button></span></div>
-        <div class="about-row"><span>配置文件</span><code id="meConfig">—</code></div>
-        <div class="about-row"><span>解析引擎</span>
-          <span class="engine-inline">
-            <span class="dot" id="dotFfmpeg"></span>ffmpeg
-            <span class="dot" id="dotYtdlp"></span>yt-dlp
-          </span>
+      <details class="me-card me-section" id="me-personal">
+        <summary><span><b>个性化</b><small>主题、强调色、底部导航和背景</small></span><i aria-hidden="true"></i></summary>
+        <div class="me-section-body">
+          <div class="f">
+            <label>主题</label>
+            <div class="seg" id="themeSeg">
+              <button type="button" data-theme="auto">跟随系统</button>
+              <button type="button" data-theme="light">浅色</button>
+              <button type="button" data-theme="dark">深色</button>
+            </div>
+            <small>点选立即生效并自动保存</small>
+          </div>
+          <div class="f">
+            <label>强调色</label>
+            <div class="swatches" id="accentRow">
+              <button type="button" class="sw" data-accent="blue" title="蓝色"></button>
+              <button type="button" class="sw" data-accent="purple" title="紫色"></button>
+              <button type="button" class="sw" data-accent="green" title="绿色"></button>
+              <button type="button" class="sw" data-accent="orange" title="橙色"></button>
+              <button type="button" class="sw" data-accent="pink" title="粉色"></button>
+            </div>
+          </div>
+          <div class="f">
+            <label>底部导航样式</label>
+            <div class="nav-style-grid" id="navStyleRow"></div>
+            <small>默认「浮岛让位」，点选立即生效并自动保存；共 10 种样式可选</small>
+          </div>
+          <div class="f">
+            <label>背景图片</label>
+            <div class="inline bg-row">
+              <span id="bgName" class="bg-name">未设置</span>
+              <button type="button" id="btnBgPick" class="btn ghost sm">导入图片</button>
+              <button type="button" id="btnBgClear" class="btn ghost sm hidden">移除</button>
+            </div>
+            <input type="file" id="bgFile" accept="image/png,image/jpeg,.png,.jpg,.jpeg" class="hidden">
+            <small>只支持 PNG / JPG 图片，导入或移除后立即自动保存</small>
+          </div>
+          <div class="f hidden" id="liquidGlassRow">
+            <label class="checkline"><input type="checkbox" id="sLiquidGlass" checked> 液态玻璃</label>
+            <small>让界面卡片变成半透明毛玻璃效果；导入背景后默认开启</small>
+          </div>
         </div>
-      </div>
+      </details>
 
-      <div class="me-save">
-        <span class="me-save-note">有未保存的更改</span>
-        <button id="cancelS" class="btn ghost" type="button">取消</button>
-        <button id="okS" class="btn primary" type="button">保存设置</button>
-      </div>
+      <details class="me-card me-section" id="me-guide">
+        <summary><span><b>新手引导</b><small>第一次使用？一分钟了解搜索、下载和登录</small></span><i aria-hidden="true"></i></summary>
+        <div class="me-section-body">
+          <div class="guide-entry">
+            <div class="guide-entry-copy">
+              <h3>新手指引</h3>
+              <p>第一次使用？花一分钟了解搜索、下载、登录和常用工具。</p>
+            </div>
+            <button id="btnShowGuide" class="btn ghost sm" type="button">查看新手指引</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="me-card me-section" id="me-about">
+        <summary><span><b>关于</b><small>版本、检查更新、解析引擎和漏洞反馈</small></span><i aria-hidden="true"></i></summary>
+        <div class="me-section-body">
+          <div class="about-row"><span>版本</span><b id="meVer">v1.20.0</b>
+            <button id="btnCheckUpdate" class="btn ghost sm" type="button">检查更新</button></div>
+          <div class="about-row hidden" id="updateRow"><span>更新</span>
+            <span class="upd-inline"><b id="updateText"></b>
+            <button id="btnUpdateRow" class="btn ghost sm" type="button">查看</button></span></div>
+          <div class="about-row"><span>配置文件</span><code id="meConfig">—</code></div>
+          <div class="about-row"><span>解析引擎</span>
+            <span class="engine-inline">
+              <span class="dot" id="dotFfmpeg"></span>ffmpeg
+              <span class="dot" id="dotYtdlp"></span>yt-dlp
+            </span>
+          </div>
+          <div class="vuln-row">
+            <div class="vuln-title">漏洞提交</div>
+            <p>发现 Bug 或有安全问题，可以发邮件到下面任意一个邮箱，尽量附上系统版本、软件版本和复现步骤。</p>
+            <div class="vuln-mails">
+              <a href="mailto:trc20122026@163.com">trc20122026@163.com</a>
+              <a href="mailto:trc121228@126.com">trc121228@126.com</a>
+            </div>
+          </div>
+        </div>
+      </details>
 
       <div class="me-card danger-zone">
         <h3>卸载</h3>

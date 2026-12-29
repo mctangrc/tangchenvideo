@@ -20,7 +20,7 @@
     sProxy: $('sProxy'), sAutoOpen: $('sAutoOpen'), themeSeg: $('themeSeg'), accentRow: $('accentRow'),
     sLiquidGlass: $('sLiquidGlass'), liquidGlassRow: $('liquidGlassRow'),
     bgName: $('bgName'), btnBgPick: $('btnBgPick'), btnBgClear: $('btnBgClear'), bgFile: $('bgFile'),
-    btnPickDir: $('btnPickDir'), btnOpenDir: $('btnOpenDir'), okS: $('okS'), cancelS: $('cancelS'), meSave: document.querySelector('.me-save'),
+    btnPickDir: $('btnPickDir'), btnOpenDir: $('btnOpenDir'), meAutoSave: $('meAutoSave'),
     btnUninstall: $('btnUninstall'), btnCheckUpdate: $('btnCheckUpdate'),
     updateRow: $('updateRow'), updateText: $('updateText'), btnUpdateRow: $('btnUpdateRow'),
     btnLoginBili: $('btnLoginBili'), btnLoginDouyin: $('btnLoginDouyin'), btnLoginXhs: $('btnLoginXhs'),
@@ -29,6 +29,7 @@
     convertLast: $('convertLast'), convertLastText: $('convertLastText'), btnConvertOpen: $('btnConvertOpen'),
     convPathRow: $('convPathRow'), convPathInput: $('convPathInput'), btnConvPath: $('btnConvPath'),
     btnConvertHistory: $('btnConvertHistory'), btnConvertBatch: $('btnConvertBatch'),
+    convertRecordList: $('convertRecordList'), btnClearConvertRecords: $('btnClearConvertRecords'),
     btnPickCompress: $('btnPickCompress'), btnCompressHistory: $('btnCompressHistory'),
     compressPathRow: $('compressPathRow'), compressPathInput: $('compressPathInput'), btnCompressPath: $('btnCompressPath'),
     compressFiles: $('compressFiles'), compressCount: $('compressCount'), btnCompressStart: $('btnCompressStart'),
@@ -102,8 +103,13 @@
   let currentAccent = 'blue';
   let currentNavStyle = 'island';
   let navMarkerTimer = 0;
-  let settingsBaseline = null;
-  // 背景图片（保存后的文件名）与待保存的导入 / 移除操作
+  // 设置自动保存：输入类防抖，开关 / 选择类立即保存
+  let settingsLoaded = false;
+  let settingsSaveTimer = 0;
+  let settingsSaving = false;
+  let settingsSaveAgain = false;
+  let convertHistoryCache = [];
+  // 背景图片（保存后的文件名）与待上传的导入 / 移除操作
   let savedBgImage = '';
   let bgRemoved = false;
   let pendingBg = null;
@@ -191,7 +197,7 @@
     currentTheme = theme || currentTheme;
     currentAccent = accent || currentAccent;
     applyAppearance(currentTheme, currentAccent);
-    updateSettingsDirty();
+    scheduleSettingsSave(120);
   }
   const normalizeNavStyle = (style) => (NAV_STYLES.includes(style) ? style : 'island');
   // 把导航指示器的位置算成像素，供各样式的高亮 / 落入线 / 环轨使用
@@ -224,7 +230,7 @@
   function previewNavStyle(style) {
     currentNavStyle = normalizeNavStyle(style);
     applyNavStyle(currentNavStyle);
-    updateSettingsDirty();
+    scheduleSettingsSave(120);
   }
 
   function discardPendingBg() {
@@ -269,31 +275,65 @@
     bgRemoved = false;
     el.sLiquidGlass.checked = true;
     applyBackground();
-    updateSettingsDirty();
+    uploadBackgroundNow(file);
+  }
+
+  async function uploadBackgroundNow(file) {
+    try {
+      const r = await fetch('/api/background', {
+        method: 'POST',
+        headers: { 'Content-Type': file.type || 'application/octet-stream' },
+        body: file,
+      });
+      const j = await r.json().catch(() => ({ ok: false, error: '背景图片保存失败' }));
+      if (!j.ok) throw new Error(j.error || '背景图片保存失败');
+      savedBgImage = j.file || '';
+      bgStamp = Date.now();
+      discardPendingBg();
+      bgRemoved = false;
+      applyBackground();
+      setSaveState('已自动保存', 'saved');
+    } catch (e) {
+      discardPendingBg();
+      applyBackground();
+      setSaveState('保存失败', 'error');
+      toast(e.message || '背景图片保存失败');
+    }
   }
 
   function readSettingsForm() {
+    const conc = parseInt(el.sConc.value, 10);
     return {
-      saveDir: el.sDir.value,
-      concurrency: el.sConc.value,
-      biliCookie: el.sBili.value,
-      douyinCookie: el.sDy.value,
-      xhsCookie: el.sXhs.value,
-      proxy: el.sProxy.value,
+      saveDir: el.sDir.value.trim(),
+      concurrency: Number.isFinite(conc) ? Math.max(1, Math.min(8, conc)) : 3,
+      biliCookie: el.sBili.value.trim(),
+      douyinCookie: el.sDy.value.trim(),
+      xhsCookie: el.sXhs.value.trim(),
+      proxy: el.sProxy.value.trim(),
       autoOpenFolder: !!el.sAutoOpen.checked,
       theme: currentTheme,
       accent: currentAccent,
       navStyle: currentNavStyle,
-      bgImage: pendingBg ? ('new:' + pendingBg.name) : (bgRemoved ? '' : (savedBgImage ? 'saved:' + savedBgImage : '')),
       liquidGlass: !!el.sLiquidGlass.checked,
     };
   }
 
-  function updateSettingsDirty() {
-    if (!settingsBaseline) { el.meSave.classList.remove('floating'); return; }
-    const now = readSettingsForm();
-    const dirty = Object.keys(settingsBaseline).some((k) => now[k] !== settingsBaseline[k]);
-    el.meSave.classList.toggle('floating', dirty);
+  function setSaveState(text, cls) {
+    const node = el.meAutoSave;
+    if (!node) return;
+    node.textContent = text;
+    node.classList.remove('saving', 'saved', 'error');
+    if (cls) node.classList.add(cls);
+  }
+
+  function scheduleSettingsSave(delay) {
+    if (!settingsLoaded) return;
+    setSaveState('正在保存…', 'saving');
+    clearTimeout(settingsSaveTimer);
+    settingsSaveTimer = setTimeout(() => {
+      settingsSaveTimer = 0;
+      saveSettings();
+    }, delay == null ? 650 : delay);
   }
 
   // ── 视频筛选 ──
@@ -856,7 +896,7 @@
       },
       {
         title: '登录一下，解锁更多内容',
-        desc: 'B站登录后可解锁 1080P / 4K；抖音搜索需要登录；小红书部分内容也需要登录。到「我的」→「平台 Cookie」里登录并获取，或手动粘贴 Cookie。',
+        desc: 'B站登录后可解锁 1080P / 4K；抖音搜索需要登录；小红书部分内容也需要登录。到「我的」→「平台登录」里登录并获取，或手动粘贴 Cookie。',
         tip: 'Cookie 只保存在本机，不要发给别人；失效后重新登录即可。',
         art: guideArt('login'),
       },
@@ -975,80 +1015,37 @@
       applyAppearance(currentTheme, currentAccent);
       applyNavStyle(currentNavStyle);
       applyBackground();
-      settingsBaseline = readSettingsForm();
-      updateSettingsDirty();
+      settingsLoaded = true;
+      setSaveState('已同步', 'saved');
     } catch (e) {
+      settingsLoaded = true;
+      setSaveState('读取失败', 'error');
       toast(e.message);
     }
   }
 
   async function saveSettings() {
+    clearTimeout(settingsSaveTimer);
+    settingsSaveTimer = 0;
+    if (!settingsLoaded) return;
+    if (settingsSaving) { settingsSaveAgain = true; return; }
+    settingsSaving = true;
+    const payload = readSettingsForm();
+    if (el.sConc) el.sConc.value = payload.concurrency;
     try {
-      if (pendingBg) {
-        const r = await fetch('/api/background', {
-          method: 'POST',
-          headers: { 'Content-Type': pendingBg.type || 'application/octet-stream' },
-          body: pendingBg,
-        });
-        const j = await r.json().catch(() => ({ ok: false, error: '背景图片保存失败' }));
-        if (!j.ok) throw new Error(j.error || '背景图片保存失败');
-        savedBgImage = j.file || '';
-        bgStamp = Date.now();
-        discardPendingBg();
-        bgRemoved = false;
-        applyBackground();
-      } else if (bgRemoved) {
-        await fetch('/api/background', { method: 'DELETE' }).then(async (r) => {
-          const j = await r.json().catch(() => ({ ok: false, error: '移除背景失败' }));
-          if (!j.ok) throw new Error(j.error || '移除背景失败');
-        });
-        savedBgImage = '';
-        bgRemoved = false;
-        applyBackground();
-      }
-      await api('/api/settings', {
-        saveDir: el.sDir.value.trim(),
-        concurrency: parseInt(el.sConc.value, 10) || 3,
-        biliCookie: el.sBili.value.trim(),
-        douyinCookie: el.sDy.value.trim(),
-        xhsCookie: el.sXhs.value.trim(),
-        proxy: el.sProxy.value.trim(),
-        theme: currentTheme,
-        accent: currentAccent,
-        navStyle: currentNavStyle,
-        autoOpenFolder: el.sAutoOpen.checked,
-        liquidGlass: !!el.sLiquidGlass.checked,
-      });
-      toast('设置已保存');
+      await api('/api/settings', payload);
+      setSaveState('已自动保存', 'saved');
       await loadStatus();
-      settingsBaseline = readSettingsForm();
-      updateSettingsDirty();
     } catch (e) {
-      toast(e.message);
+      setSaveState('保存失败', 'error');
+      toast('自动保存失败：' + (e.message || '请检查输入'));
+    } finally {
+      settingsSaving = false;
+      if (settingsSaveAgain) {
+        settingsSaveAgain = false;
+        scheduleSettingsSave(40);
+      }
     }
-  }
-
-  function cancelSettings() {
-    if (!settingsBaseline) return;
-    const b = settingsBaseline;
-    el.sDir.value = b.saveDir;
-    el.sConc.value = b.concurrency;
-    el.sBili.value = b.biliCookie;
-    el.sDy.value = b.douyinCookie;
-    el.sXhs.value = b.xhsCookie;
-    el.sProxy.value = b.proxy;
-    el.sAutoOpen.checked = b.autoOpenFolder;
-    currentTheme = b.theme;
-    currentAccent = b.accent;
-    currentNavStyle = normalizeNavStyle(b.navStyle);
-    discardPendingBg();
-    bgRemoved = false;
-    el.sLiquidGlass.checked = b.liquidGlass !== false;
-    applyAppearance(currentTheme, currentAccent);
-    applyNavStyle(currentNavStyle);
-    applyBackground();
-    updateSettingsDirty();
-    toast('已取消更改');
   }
 
   async function applyPlatformCookie(platform, cookie) {
@@ -1060,10 +1057,7 @@
     else return;
     try {
       await api('/api/settings/cookie', { platform: platform, cookie: value });
-      if (settingsBaseline) {
-        settingsBaseline[platform === 'bili' ? 'biliCookie' : platform === 'douyin' ? 'douyinCookie' : 'xhsCookie'] = value;
-        updateSettingsDirty();
-      }
+      setSaveState('已自动保存', 'saved');
       const name = platform === 'bili' ? '哔哩哔哩' : platform === 'douyin' ? '抖音' : '小红书';
       toast(name + ' Cookie 已保存');
     } catch (e) { toast(e.message); }
@@ -1204,8 +1198,10 @@
     if (mode === 'prompt') {
       const skip = $('updSkip');
       const start = $('updStart');
+      const manual = $('updManual');
       if (skip) skip.addEventListener('click', ignoreCurrentUpdate);
       if (start) start.addEventListener('click', startCurrentUpdate);
+      if (manual) manual.addEventListener('click', () => renderUpdateSheet('manual'));
     } else if (mode === 'downloading') {
       const cancel = $('updCancel');
       const bg = $('updBg');
@@ -1318,6 +1314,7 @@
         </div>
         <div class="sheet-foot"><span class="tip">更新不会删除你的下载和设置</span>
           <div class="upd-actions"><button class="btn ghost" id="updSkip" type="button">忽略</button>
+          <button class="btn ghost" id="updManual" type="button">手动下载</button>
           ${canAuto ? '<button class="btn primary" id="updStart" type="button">更新</button>'
             : `<a class="btn primary" href="${esc(releaseUrl)}" target="_blank" rel="noopener noreferrer">打开下载页</a>`}</div></div>`;
     }
@@ -1675,7 +1672,7 @@
         <p class="upd-hint">如果没有自动打开，请手动启动 VideoHub。</p></div>`);
       const wv = window.chrome && window.chrome.webview;
       if (wv && wv.postMessage) {
-        wv.postMessage('quitApp');
+        wv.postMessage('quitForUpdate');
       } else {
         setTimeout(() => { try { window.close(); } catch (_) {} }, 300);
       }
@@ -2250,10 +2247,51 @@
   }
 
   function showConvertError(msg) {
+    loadConvertHistory();
     openSheet(`<div class="sheet-head"><b>转换失败</b></div>
       <div class="sheet-body"><p class="conv-warn">${esc(msg || '转换失败')}</p></div>
       <div class="sheet-foot"><span class="tip">转换成功前原文件不会被改动</span>
         <div><button class="btn primary" data-close type="button">关闭</button></div></div>`);
+  }
+
+  function renderConvertHistory(list) {
+    if (!el.convertRecordList) return;
+    if (!list || !list.length) {
+      el.convertRecordList.innerHTML = '<div class="convert-record-empty">转换完成后会记录在这里，重启软件也不会消失。</div>';
+      return;
+    }
+    el.convertRecordList.innerHTML = list.slice(0, 30).map((r) => {
+      const state = r.state === 'done' ? '已完成' : '失败';
+      const mode = r.mode === 'overwrite' ? '覆盖原文件' : '另存';
+      const meta = [r.format, r.time ? fmtTime(r.time) : '', mode].filter(Boolean).join(' · ');
+      const detail = r.state === 'done' ? (r.out || '') : (r.error || '转换失败');
+      return `<div class="convert-record ${r.state}">
+        <div class="cr-main"><span class="cr-name">${esc(r.name || '转换任务')}${r.state === 'done' && r.format ? ' → ' + esc(r.format) : ''}</span>
+        <span class="cr-meta" title="${esc(detail)}">${esc(meta)}${detail ? ' · ' + esc(detail) : ''}</span></div>
+        <span class="cr-state">${state}</span>
+        ${r.state === 'done' && r.out ? `<button class="btn ghost sm cr-btn" type="button" data-cr-open="${esc(r.out)}">打开</button>` : ''}
+        <button class="btn ghost sm cr-btn" type="button" data-cr-remove="${esc(r.id)}">移除</button>
+      </div>`;
+    }).join('');
+  }
+
+  function restoreConvertLast() {
+    const last = convertHistoryCache.find((r) => r.state === 'done' && r.out);
+    if (!last) return;
+    convertLastOut = last.out;
+    if (el.convertLast) {
+      el.convertLast.classList.remove('hidden');
+      el.convertLastText.textContent = last.out;
+    }
+  }
+
+  async function loadConvertHistory() {
+    try {
+      const r = await api('/api/convert/history');
+      convertHistoryCache = r.items || [];
+      renderConvertHistory(convertHistoryCache);
+      restoreConvertLast();
+    } catch (_) {}
   }
 
   function showConvertDone(s, info) {
@@ -2262,6 +2300,7 @@
       el.convertLast.classList.remove('hidden');
       el.convertLastText.textContent = s.out;
     }
+    loadConvertHistory();
     const overwrite = s.mode === 'overwrite';
     openSheet(`<div class="sheet-head"><b>转换完成</b><small>${esc(info.name)} → ${esc(s.format || '')}</small></div>
       <div class="sheet-body">
@@ -3289,23 +3328,51 @@
     el.bgFile.value = '';
     if (f) chooseBackground(f);
   });
-  el.btnBgClear.addEventListener('click', () => {
-    discardPendingBg();
-    bgRemoved = !!savedBgImage;
-    el.sLiquidGlass.checked = true;
-    applyBackground();
-    updateSettingsDirty();
-  });
-  el.sLiquidGlass.addEventListener('change', () => {
-    applyBackground();
-    updateSettingsDirty();
+  el.btnBgClear.addEventListener('click', async () => {
+    try {
+      const r = await fetch('/api/background', { method: 'DELETE' });
+      const j = await r.json().catch(() => ({ ok: false, error: '移除背景失败' }));
+      if (!j.ok) throw new Error(j.error || '移除背景失败');
+      discardPendingBg();
+      bgRemoved = false;
+      savedBgImage = '';
+      el.sLiquidGlass.checked = true;
+      applyBackground();
+      setSaveState('已自动保存', 'saved');
+    } catch (e) {
+      setSaveState('保存失败', 'error');
+      toast(e.message || '移除背景失败');
+    }
   });
 
-  // 我的页操作
-  el.okS.addEventListener('click', saveSettings);
-  el.cancelS.addEventListener('click', cancelSettings);
-  el.pages.me.addEventListener('input', updateSettingsDirty);
-  el.pages.me.addEventListener('change', updateSettingsDirty);
+  // 我的页操作：更改即自动保存，不再需要「保存设置」按钮
+  const saveOnChangeIds = new Set(['sDir', 'sConc', 'sBili', 'sDy', 'sXhs', 'sProxy', 'sAutoOpen', 'sLiquidGlass']);
+  function onMeSettingsEvent(e) {
+    const t = e.target;
+    if (!t || !t.id) return;
+    if (e.type === 'input') {
+      if (t.id === 'sDir' || t.id === 'sBili' || t.id === 'sDy' || t.id === 'sXhs') return;
+      if (t.id === 'sConc' || t.id === 'sProxy') scheduleSettingsSave(700);
+      return;
+    }
+    if (e.type === 'change' && saveOnChangeIds.has(t.id)) {
+      if (t.id === 'sLiquidGlass') applyBackground();
+      scheduleSettingsSave(0);
+    }
+  }
+  el.pages.me.addEventListener('input', onMeSettingsEvent);
+  el.pages.me.addEventListener('change', onMeSettingsEvent);
+
+  document.querySelectorAll('[data-me-jump]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const section = document.getElementById(btn.dataset.meJump);
+      if (!section) return;
+      section.open = true;
+      try { section.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      catch (_) { section.scrollIntoView(); }
+    });
+  });
+
   el.btnCheckUpdate.addEventListener('click', () => checkUpdate(false));
   if (el.btnUpdateRow) {
     el.btnUpdateRow.addEventListener('click', () => {
@@ -3379,7 +3446,7 @@
       d.btn.addEventListener('click', () => {
         const win = window.open(d.url, '_blank');
         if (!win) toast('登录页被浏览器拦截了，请允许弹窗后再试');
-        else toast('登录后把 Cookie 复制粘贴到下面，再点「保存设置」');
+        else toast('登录后把 Cookie 复制粘贴到下面，粘贴后会自动保存');
       });
       if (d.tip) d.tip.textContent = d.fallbackTip;
     }
@@ -3389,14 +3456,14 @@
     el.btnPickDir.addEventListener('click', async () => {
       try {
         const dir = await window.videoHub.pickFolder();
-        if (dir) { el.sDir.value = dir; updateSettingsDirty(); }
+        if (dir) { el.sDir.value = dir; scheduleSettingsSave(0); }
       } catch (e) { toast(e.message); }
     });
   } else if (wv2) {
     // WebView2 窗口壳：通过 web message 调系统选文件夹
     wv2.addEventListener('message', (e) => {
       const d = e && e.data;
-      if (typeof d === 'string' && d.indexOf('dirname:') === 0) { el.sDir.value = d.slice(8); updateSettingsDirty(); }
+      if (typeof d === 'string' && d.indexOf('dirname:') === 0) { el.sDir.value = d.slice(8); scheduleSettingsSave(0); }
       else if (typeof d === 'string' && d.indexOf('filepath:') === 0) onConvertFile(d.slice(9));
       else if (typeof d === 'string' && d.indexOf('filepaths:') === 0) addEditPaths(d.slice(10).split(/\r?\n/));
       else if (typeof d === 'string' && d.indexOf('mediapaths:') === 0) appendBatchLocalPaths(d.slice(11));
@@ -3441,11 +3508,39 @@
 
   el.btnConvertHistory.addEventListener('click', () => openConvertHistorySheet());
   el.btnConvertBatch.addEventListener('click', openBatchSheet);
+  if (el.convertRecordList) {
+    el.convertRecordList.addEventListener('click', async (e) => {
+      const open = e.target.closest ? e.target.closest('[data-cr-open]') : null;
+      if (open) {
+        try { await api('/api/open', { path: open.dataset.crOpen }); } catch (err) { toast(err.message); }
+        return;
+      }
+      const rm = e.target.closest ? e.target.closest('[data-cr-remove]') : null;
+      if (rm) {
+        try { await api('/api/convert/history/clear', { id: rm.dataset.crRemove }); await loadConvertHistory(); }
+        catch (err) { toast(err.message); }
+      }
+    });
+  }
+  if (el.btnClearConvertRecords) {
+    el.btnClearConvertRecords.addEventListener('click', async () => {
+      if (!convertHistoryCache.length) { toast('还没有转换记录'); return; }
+      if (!window.confirm('确定清空转换记录？这不会删除已经生成的文件。')) return;
+      try { await api('/api/convert/history/clear', {}); await loadConvertHistory(); toast('转换记录已清空'); }
+      catch (err) { toast(err.message); }
+    });
+  }
 
   initEditor();
   initCompress();
 
   window.addEventListener('beforeunload', () => {
+    try {
+      if (settingsLoaded && settingsSaveTimer && navigator.sendBeacon) {
+        const body = JSON.stringify(readSettingsForm());
+        navigator.sendBeacon('/api/settings', new Blob([body], { type: 'application/json' }));
+      }
+    } catch (_) {}
     try {
       if (edDraftReady && !edApplying && navigator.sendBeacon) {
         const blob = new Blob([JSON.stringify({ project: buildEditProject(), selected: edSel })], { type: 'application/json' });
@@ -3458,6 +3553,7 @@
   // ── 启动 ──
   loadStatus();
   loadSettings();
+  loadConvertHistory();
   window.addEventListener('resize', positionMarker);
   if (window.ResizeObserver) {
     const navResize = new ResizeObserver(positionMarker);

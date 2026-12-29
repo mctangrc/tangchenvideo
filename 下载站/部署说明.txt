@@ -16,7 +16,7 @@
   从 1.16.5 开始，程序每次启动改为直接读取 GitHub Releases：
   https://api.github.com/repos/mctangrc/tangchenvideo/releases
   所以新版本必须发布到 GitHub Releases，程序才能检测到。
-  1.17.0 起内置更新下载、进度条、后台下载和重启安装，1.19.0 的安装包必须包含
+  1.17.0 起内置更新下载、进度条、后台下载和重启安装，1.20.0 的安装包必须包含
   app/lib/update-apply.ps1，Release 附件名称保持
   VideoHub-版本-Setup-x64.exe / Portable-x64.zip / Setup-Win7-x86.exe / Portable-Win7-x86.zip。
   这里保留 version.json 是为了兼容 1.16.4 及更早版本：
@@ -26,7 +26,7 @@
 
 下载按钮：
   点「立即下载」先选择下载方式：
-  「加速下载（推荐）」列出 4 个 v1.19.0 附件，默认走第三方加速线路 ghproxy.net
+  「加速下载（推荐）」列出 4 个 v1.20.0 附件，默认走第三方加速线路 ghproxy.net
   （链接前缀 https://ghproxy.net/ + GitHub Release 下载地址）；如果加速失效，
   可在弹窗里改用蓝奏云或 GitHub 原发布页。
   「蓝奏云」会再提示「请复制密码：i5k0」，「复制密码」点击后变成「已复制」，

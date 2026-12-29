@@ -6,7 +6,8 @@ param(
   [string]$Shell = 'browser',
   [int]$WrapperPid = 0,
   [int]$BrowserPid = 0,
-  [string]$LogFile = ''
+  [string]$LogFile = '',
+  [string]$ExpectVersion = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,6 +40,44 @@ function Wait-Exit {
       Write-Log ("kill failed: " + $_.Exception.Message)
     }
     Start-Sleep -Milliseconds 400
+  }
+}
+
+function Get-ProcPath {
+  param($Process)
+  try { return [string]$Process.MainModule.FileName } catch {}
+  try {
+    $w = Get-WmiObject Win32_Process -Filter ("ProcessId=" + $Process.Id) -ErrorAction Stop
+    if ($w) { return [string]$w.ExecutablePath }
+  } catch {}
+  return ''
+}
+
+# 旧进程退出后，再按安装目录清理残留的 VideoHub.exe / node.exe，
+# 防止它们仍占用文件导致覆盖失败。
+function Stop-Leftovers {
+  param([string]$Dir)
+  try { $norm = [System.IO.Path]::GetFullPath($Dir).TrimEnd('\').ToLower() } catch { return }
+  if (-not $norm) { return }
+  $prefix = $norm + '\'
+  for ($attempt = 0; $attempt -lt 3; $attempt++) {
+    $killed = $false
+    foreach ($name in @('VideoHub', 'node')) {
+      $procs = @()
+      try { $procs = @(Get-Process -Name $name -ErrorAction SilentlyContinue) } catch {}
+      foreach ($p in $procs) {
+        $path = Get-ProcPath $p
+        if (-not $path) { continue }
+        $lp = ''
+        try { $lp = [System.IO.Path]::GetFullPath($path).ToLower() } catch { continue }
+        if ($lp.StartsWith($prefix)) {
+          Write-Log ("stopping leftover process " + $name + " pid=" + $p.Id + " path=" + $path)
+          try { Stop-Process -Id $p.Id -Force -ErrorAction Stop; $killed = $true } catch {}
+        }
+      }
+    }
+    if (-not $killed) { return }
+    Start-Sleep -Milliseconds 700
   }
 }
 
@@ -142,19 +181,58 @@ function Start-OldApp {
   }
 }
 
+function Test-UpdateFiles {
+  param([string]$Dir)
+  $exe = Join-Path $Dir 'VideoHub.exe'
+  $server = Join-Path $Dir 'app\server.js'
+  $node = Join-Path $Dir 'node\node.exe'
+  if (-not (Test-Path -LiteralPath $exe)) { throw 'VideoHub.exe missing after update' }
+  if (-not (Test-Path -LiteralPath $server)) { throw 'app\server.js missing after update' }
+  if (-not (Test-Path -LiteralPath $node)) { throw 'node\node.exe missing after update' }
+  if ($ExpectVersion) {
+    try {
+      $text = [System.IO.File]::ReadAllText($server)
+      if ($text -notmatch ("const VERSION = '" + [regex]::Escape($ExpectVersion) + "'")) {
+        throw ("version check failed, expected " + $ExpectVersion)
+      }
+      Write-Log ("version check ok: " + $ExpectVersion)
+    } catch {
+      if ($_.Exception.Message -like 'version check failed*') { throw }
+      Write-Log ("version check skipped: " + $_.Exception.Message)
+    }
+  }
+}
+
+function Copy-AppFiles {
+  param([string]$From, [string]$To)
+  $last = ''
+  for ($attempt = 1; $attempt -le 4; $attempt++) {
+    try {
+      Copy-Item -Path (Join-Path $From '*') -Destination $To -Recurse -Force -ErrorAction Stop
+      return
+    } catch {
+      $last = $_.Exception.Message
+      Write-Log ("copy attempt " + $attempt + " failed: " + $last)
+      Start-Sleep -Milliseconds (500 * $attempt)
+    }
+  }
+  throw ("copy failed: " + $last)
+}
+
 $extractRoot = ''
 try {
-  Write-Log ("update start: target=" + $TargetDir + " mode=" + $Mode + " shell=" + $Shell)
-  Wait-Exit -ProcessId $WaitPid -TimeoutMs 20000 -KillOnTimeout $true
+  Write-Log ("update start: target=" + $TargetDir + " mode=" + $Mode + " shell=" + $Shell + " expect=" + $ExpectVersion)
+  Wait-Exit -ProcessId $WaitPid -TimeoutMs 12000 -KillOnTimeout $true
   Write-Log 'server stopped'
   if ($Shell -eq 'webview') {
-    Wait-Exit -ProcessId $WrapperPid -TimeoutMs 20000 -KillOnTimeout $true
+    Wait-Exit -ProcessId $WrapperPid -TimeoutMs 12000 -KillOnTimeout $true
     Write-Log 'window closed'
   } else {
     Wait-Exit -ProcessId $BrowserPid -TimeoutMs 5000 -KillOnTimeout $true
     Write-Log 'browser closed'
   }
-  Start-Sleep -Milliseconds 600
+  Stop-Leftovers $TargetDir
+  Start-Sleep -Milliseconds 500
 
   if (-not (Test-Path -LiteralPath $TargetDir)) { throw 'target folder missing' }
   if (-not (Test-Path -LiteralPath $Package)) { throw 'update package missing' }
@@ -162,7 +240,8 @@ try {
 
   if ($Mode -eq 'setup') {
     Write-Log 'running installer silently'
-    $p = Start-Process -FilePath $Package -ArgumentList '/S' -PassThru
+    $installerArgs = @('/S', ('/D=' + $TargetDir))
+    $p = Start-Process -FilePath $Package -ArgumentList $installerArgs -PassThru
     $exited = $p.WaitForExit(300000)
     if (-not $exited) {
       try { $p.Kill() } catch {}
@@ -171,10 +250,12 @@ try {
     $code = $p.ExitCode
     Write-Log ("installer exit code " + $code)
     if ($code -ne 0) { throw ("installer failed with code " + $code) }
-    $newDir = Get-InstallDir $TargetDir
-    Start-Sleep -Milliseconds 1500
-    $already = Get-Process -Name VideoHub -ErrorAction SilentlyContinue
-    if ($already) {
+    # 安装器使用 /D=$TargetDir 安装，直接校验该目录，避免读到其它安装位置的注册表值。
+    $newDir = $TargetDir
+    Start-Sleep -Milliseconds 1200
+    Stop-Leftovers $newDir
+    $already = @(Get-Process -Name VideoHub -ErrorAction SilentlyContinue)
+    if ($already.Count -gt 0) {
       Write-Log 'installer started the new version'
       Write-Log 'update done'
       exit 0
@@ -184,17 +265,21 @@ try {
     New-Item -ItemType Directory -Path $extractRoot -Force | Out-Null
     Expand-Zip -ZipFile $Package -DestDir $extractRoot
     $src = Join-Path $extractRoot 'VideoHub'
-    if (-not (Test-Path -LiteralPath (Join-Path $src 'app\server.js'))) { throw 'package layout is not valid' }
+    if (-not (Test-Path -LiteralPath (Join-Path $src 'app\server.js'))) {
+      # 兼容根目录直接放 app / node 的旧压缩包布局
+      if (Test-Path -LiteralPath (Join-Path $extractRoot 'app\server.js')) { $src = $extractRoot }
+      else { throw 'package layout is not valid' }
+    }
     if (-not (Test-Path -LiteralPath (Join-Path $src 'node\node.exe'))) { throw 'package layout is not valid' }
     Write-Log 'copying new files'
-    Copy-Item -Path (Join-Path $src '*') -Destination $TargetDir -Recurse -Force -ErrorAction Stop
+    Copy-AppFiles -From $src -To $TargetDir
     Write-Log 'copy complete'
     try { Remove-Item -LiteralPath $extractRoot -Recurse -Force -ErrorAction SilentlyContinue } catch {}
     $extractRoot = ''
   }
 
+  Test-UpdateFiles -Dir $newDir
   $newExe = Join-Path $newDir 'VideoHub.exe'
-  if (-not (Test-Path -LiteralPath $newExe)) { throw 'VideoHub.exe missing after update' }
   Write-Log ("starting new version " + $newExe)
   Start-Process -FilePath $newExe -WorkingDirectory $newDir
   Write-Log 'update done'

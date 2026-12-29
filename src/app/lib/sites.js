@@ -705,6 +705,208 @@ async function xhsQualities(item, settings) {
   return out;
 }
 
+// ───────────── 好看视频（页面直链） ─────────────
+function haokanLooksLike(text) {
+  const t = String(text || '').toLowerCase();
+  return /haokan\.baidu\.com\/v\?/.test(t) || /haokan\.baidu\.com\/video/.test(t);
+}
+
+function decodeJsString(raw) {
+  try { return JSON.parse('"' + String(raw || '').replace(/\n/g, '\\n') + '"'); }
+  catch (_) { return String(raw || ''); }
+}
+
+function lastJsString(html, key, before) {
+  const re = new RegExp('"' + key + '":"((?:[^"\\\\]|\\\\.)*)"', 'g');
+  let m, value = '', at = -1;
+  while ((m = re.exec(html))) {
+    if (before != null && m.index >= before) break;
+    value = decodeJsString(m[1]);
+    at = m.index;
+  }
+  return { value, at };
+}
+
+function lastJsNumber(html, key, before) {
+  const re = new RegExp('"' + key + '":(\\d+)', 'g');
+  let m, value = -1;
+  while ((m = re.exec(html))) {
+    if (before != null && m.index >= before) break;
+    value = parseInt(m[1], 10);
+  }
+  return value;
+}
+
+function htmlMeta(html, names) {
+  for (const name of names) {
+    const re = new RegExp('<meta[^>]+(?:property|name)=["\']' + name + '["\'][^>]+content=["\']([^"\']+)["\']', 'i');
+    const m = re.exec(html);
+    if (m && m[1]) return stripTags(m[1].replace(/\\\//g, '/'));
+    const re2 = new RegExp('<meta[^>]+content=["\']([^"\']+)["\'][^>]+(?:property|name)=["\']' + name + '["\']', 'i');
+    const m2 = re2.exec(html);
+    if (m2 && m2[1]) return stripTags(m2[1].replace(/\\\//g, '/'));
+  }
+  return '';
+}
+
+function htmlTitle(html, fallback) {
+  return htmlMeta(html, ['og:title', 'twitter:title'])
+    || stripTags((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html) || [])[1] || '')
+    || fallback || '';
+}
+
+// 从页面 HTML 里找直接的 mp4/webm/mov 地址（只用于网页内嵌视频的兜底）
+function extractDirectVideos(html, baseUrl) {
+  const out = [];
+  const seen = new Set();
+  const add = (raw) => {
+    let u = String(raw || '').trim()
+      .replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&')
+      .replace(/^["']|["']$/g, '');
+    if (!u || out.length >= 6) return;
+    if (u.startsWith('//')) u = 'https:' + u;
+    else if (!/^https?:/i.test(u)) {
+      try { u = new URL(u, baseUrl).toString(); } catch (_) { return; }
+    }
+    if (!/^https?:\/\//i.test(u)) return;
+    if (!/\.(?:mp4|webm|mov|m4v)(?:[?#]|$)/i.test(u)) return;
+    if (/(?:highlight[-_]?video|\/avatar|\.gif(?:[?#]|$))/i.test(u)) return;
+    if (seen.has(u)) return;
+    seen.add(u); out.push(u);
+  };
+  const meta = /<meta[^>]+(?:property|name)=["\'](?:og:video(?::url|:secure_url)?|twitter:player:stream)["\'][^>]+content=["\']([^"\']+)["\']/gi;
+  let m;
+  while ((m = meta.exec(html))) add(m[1]);
+  const video = /<video\b[^>]*\bsrc=["\']([^"\']+)["\']/gi;
+  while ((m = video.exec(html))) add(m[1]);
+  const source = /<source\b[^>]*\bsrc=["\']([^"\']+)["\']/gi;
+  while ((m = source.exec(html))) add(m[1]);
+  const keys = 'contentUrl|playurl|playUrl|video_url|videoUrl|main_url|mainUrl|videoSrc|srcUrl';
+  const keyRe = new RegExp('"(?:' + keys + ')":"((?:[^"\\\\]|\\\\.)*)"', 'gi');
+  while ((m = keyRe.exec(html))) add(decodeJsString(m[1]));
+  const raw = /https?:\/\/[^\s"'<>()\\]+?\.(?:mp4|webm|mov|m4v)(?:\?[^\s"'<>()\\]*)?/gi;
+  while ((m = raw.exec(html))) add(m[0]);
+  // 有些页面的地址是 JSON 转义后嵌在脚本里的
+  const escaped = /https?:\\\/\\\/[^\s"'<>]+?\.(?:mp4|webm|mov|m4v)(?:\?[^\s"'<>]+)?/gi;
+  while ((m = escaped.exec(html))) add(m[0].replace(/\\\//g, '/'));
+  return out;
+}
+
+function heightLabel(url) {
+  const m = /(?:^|[^\d])(1080|720|576|540|480|360|240)p?(?:[^\d]|$)/i.exec(url || '');
+  return m ? m[1] + 'P' : '';
+}
+
+async function pageVideoProbe(url) {
+  const html = await getText(url, { referer: url, timeout: 25000 });
+  const urls = extractDirectVideos(html, url);
+  if (!urls.length) return null;
+  const title = htmlTitle(html, '网页视频');
+  const cover = coverFromHtml(html, url);
+  const qualities = urls.map((u, i) => {
+    const h = heightLabel(u);
+    return {
+      label: (h || '视频直链') + (i === 0 ? ' · 原画' : ''),
+      kind: 'file', urls: [u], ext: (u.match(/\.(mp4|webm|mov|m4v)(?:[?#]|$)/i) || [])[1] || 'mp4',
+      height: h ? parseInt(h, 10) : 0,
+    };
+  }).sort((a, b) => (b.height || 0) - (a.height || 0));
+  return {
+    site: '网页视频', id: url, title, author: htmlMeta(html, ['og:site_name', 'author']) || hostOf(url),
+    cover, pageUrl: url, duration: -1, extra: '页面视频直链', desc: '',
+    _video: { qualities },
+  };
+}
+
+function htmlCover(html, baseUrl) {
+  const raw = htmlMeta(html, ['og:image', 'twitter:image']);
+  if (!raw) return '';
+  if (raw.startsWith('//')) return 'https:' + raw;
+  try { return new URL(raw, baseUrl).toString(); } catch (_) { return raw; }
+}
+
+function coverFromHtml(html, baseUrl) {
+  return htmlCover(html, baseUrl);
+}
+
+function hostOf(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch (_) { return ''; }
+}
+
+async function haokanResolve(text) {
+  let pageUrl = (String(text || '').match(/https?:\/\/[^\s，,。；;、]+/) || [''])[0];
+  if (!pageUrl) throw new Error('没识别出好看视频链接');
+  let vid = (/[?&]vid=(\d{6,30})/i.exec(pageUrl) || [])[1] || '';
+  if (!vid) {
+    const m = /haokan\.baidu\.com\/video\/(\d{6,30})/i.exec(pageUrl);
+    if (m) vid = m[1];
+  }
+  if (vid) pageUrl = 'https://haokan.baidu.com/v?vid=' + encodeURIComponent(vid);
+  let html = '';
+  try {
+    html = await getText(pageUrl, { ua: UA_MOBILE, referer: 'https://haokan.baidu.com/', timeout: 25000 });
+  } catch (e) {
+    throw new Error('好看视频页面打开失败，请检查网络后重试');
+  }
+  if (html.indexOf('"clarityUrl"') < 0) {
+    // 桌面 UA 有时能拿到目标视频的直链
+    try {
+      const pc = await getText(pageUrl, { referer: 'https://haokan.baidu.com/', timeout: 25000 });
+      if (pc.indexOf('"clarityUrl"') >= 0) html = pc;
+    } catch (_) {}
+  }
+  const start = html.indexOf('"clarityUrl":[');
+  if (start < 0) {
+    const fallback = extractDirectVideos(html, pageUrl);
+    if (fallback.length) {
+      const title = htmlTitle(html, '好看视频');
+      return {
+        site: '好看视频', id: vid || pageUrl, title, author: candidateAuthor(html),
+        cover: htmlCover(html, pageUrl), pageUrl, duration: -1, extra: '页面直链', desc: '',
+        _video: { qualities: fallback.map((u) => ({ label: '视频直链', kind: 'file', urls: [u], ext: 'mp4' })) },
+      };
+    }
+    throw new Error('好看视频页面里没有找到视频地址；可能链接已失效，或页面改版需要更新解析');
+  }
+  const end = html.indexOf(']', start);
+  const arrText = html.slice(start, end > start ? end : start + 20000);
+  const entries = [];
+  const re = /"key":"([^"]+)","rank":(\d+),"title":"((?:[^"\\]|\\.)*)","url":"((?:[^"\\]|\\.)*)"/g;
+  let m;
+  while ((m = re.exec(arrText))) {
+    const url = decodeJsString(m[4]);
+    if (!/^https?:\/\//i.test(url)) continue;
+    entries.push({
+      rank: parseInt(m[2], 10) || 0,
+      title: decodeJsString(m[3]) || m[1],
+      url,
+    });
+  }
+  if (!entries.length) throw new Error('好看视频页面里没有找到可用的视频地址');
+  entries.sort((a, b) => b.rank - a.rank);
+  const titleBefore = lastJsString(html, 'title', start);
+  const title = titleBefore.value || htmlTitle(html, '好看视频');
+  const author = lastJsString(html, 'source_name', start).value
+    || lastJsString(html, 'author_name', start).value || '';
+  const poster = lastJsString(html, 'poster', start).value;
+  const duration = lastJsNumber(html, 'duration', start);
+  return {
+    site: '好看视频', id: vid || pageUrl, title, author: author || '好看视频',
+    cover: poster || htmlCover(html, pageUrl), pageUrl,
+    duration: duration > 0 ? duration : -1, extra: '直接解析', desc: '',
+    _video: {
+      qualities: entries.map((e) => ({
+        label: (e.title || '视频') + ' · ' + (e.rank >= 2 ? '高清' : '清晰'),
+        kind: 'file', urls: [e.url], ext: 'mp4', source: 'haokan', height: 0,
+      })),
+    },
+  };
+}
+
+function candidateAuthor(html) {
+  return htmlMeta(html, ['author', 'og:site_name']) || '好看视频';
+}
+
 // ───────────── 网页图片 ─────────────
 const RE_IMG_TAG = /<img\b[^>]*>/gi;
 const RE_ATTR = /(src|data-src|data-original|data-lazy-src|data-actualsrc|srcset)\s*=\s*["']([^"']+)["']/gi;
@@ -760,4 +962,5 @@ module.exports = {
   kuaishouResolve, kuaishouQualities, kuaishouLooksLike,
   xhsResolve, xhsQualities, xhsLooksLike, xhsIdOf,
   scanImages, extractImages, jsLiteralToJson,
+  haokanLooksLike, haokanResolve, pageVideoProbe, extractDirectVideos,
 };

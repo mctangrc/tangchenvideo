@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
 const {
   UA_PC, safeName, uniqueFile, uniqueDir, extOf, fmtSize, bodyReader, getText,
 } = require('./net');
@@ -239,8 +240,10 @@ class Manager {
     await new Promise((resolve, reject) => {
       const child = spawn(exe, args, { windowsHide: true });
       let buf = '';
+      const outDec = new StringDecoder('utf8');
+      const errDec = new StringDecoder('utf8');
       child.stdout.on('data', (chunk) => {
-        buf += chunk.toString('utf8');
+        buf += outDec.write(chunk);
         let idx;
         while ((idx = buf.indexOf('\n')) >= 0) {
           const line = buf.slice(0, idx).trim();
@@ -257,9 +260,10 @@ class Manager {
           }
         }
       });
-      child.stderr.on('data', (c) => { buf += c.toString('utf8'); });
+      child.stderr.on('data', (c) => { buf += errDec.write(c); });
       child.on('error', reject);
       child.on('close', (code) => {
+        buf += outDec.end() + errDec.end();
         if (code === 0) resolve();
         else reject(new Error('yt-dlp 退出码 ' + code + '：' + buf.split('\n').slice(-3).join(' | ')));
       });
@@ -349,7 +353,8 @@ async function mergeAV(ffmpeg, video, audio, out) {
     const child = spawn(ffmpeg, ['-y', '-hide_banner', '-loglevel', 'error',
       '-i', video, '-i', audio, '-c', 'copy', '-movflags', '+faststart', out], { windowsHide: true });
     let err = '';
-    child.stderr.on('data', (c) => { err += c.toString('utf8'); });
+    const errDec = new StringDecoder('utf8');
+    child.stderr.on('data', (c) => { err += errDec.write(c); });
     child.on('error', reject);
     child.on('close', (code) => {
       if (code === 0) resolve();
@@ -368,6 +373,9 @@ function cookieFor(item, ctx) {
 }
 
 async function resolveQualities(item, ctx) {
+  if (item && item._video && Array.isArray(item._video.qualities) && item._video.qualities.length) {
+    return item._video.qualities;
+  }
   const s = ctx.getSettings();
   switch (item.site) {
     case '哔哩哔哩': return sites.biliQualities(item, s);
@@ -456,10 +464,14 @@ function runYtdlp(ctx, args) {
     full.push(...args);
     const child = spawn(exe, full, { windowsHide: true });
     let out = '', err = '';
-    child.stdout.on('data', (c) => { out += c.toString('utf8'); });
-    child.stderr.on('data', (c) => { err += c.toString('utf8'); });
+    const outDec = new StringDecoder('utf8');
+    const errDec = new StringDecoder('utf8');
+    child.stdout.on('data', (c) => { out += outDec.write(c); });
+    child.stderr.on('data', (c) => { err += errDec.write(c); });
     child.on('error', reject);
     child.on('close', (code) => {
+      out += outDec.end();
+      err += errDec.end();
       if (code === 0) resolve(out);
       else reject(new Error('yt-dlp 出错：' + (err || out).split('\n').filter(Boolean).slice(-2).join(' | ')));
     });
@@ -532,7 +544,7 @@ async function ytdlpProbe(ctx, url) {
                               : isHost('facebook.com') || isHost('fb.watch') ? 'Facebook'
                                 : isHost('twitter.com') || isHost('x.com') ? 'X'
                                   : isHost('instagram.com') ? 'Instagram' : '其他';
-  let title = j.title || '';
+  let title = String(j.title || '').replace(/\uFFFD+/g, '').replace(/\s+/g, ' ').trim();
   let duration = Math.round(j.duration || 0);
   if (site === '腾讯视频' && j.id) {
     const info = await tencentInfo(j.id);
