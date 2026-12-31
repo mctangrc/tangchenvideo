@@ -8,6 +8,8 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<video id="bgVideo" class="bg-video hidden" muted loop autoplay playsinline aria-hidden="true"></video>
+<div id="bgScrim" class="bg-scrim" aria-hidden="true"></div>
 
 <header class="top">
   <div class="brand">
@@ -21,7 +23,7 @@
     </svg>
     <div class="bname">
       <b>视频聚合下载器</b>
-      <small id="ver">v1.20.0</small>
+      <small id="ver">v1.21.0</small>
     </div>
   </div>
   <div class="top-right">
@@ -325,7 +327,7 @@
           <svg viewBox="0 0 24 24" width="34" height="34"><path fill="currentColor" d="M11 2h2v7.17l2.59-2.58L17 8l-5 5-5-5 1.41-1.41L11 9.17V2ZM4 18h16v2H4v-2Zm0-4h16v2H4v-2Z"/></svg>
         </div>
         <h3>极限压缩</h3>
-        <p>把视频、音频、图片压到最小。可以从电脑导入，也可以从下载记录里选已下载的文件。</p>
+        <p>通过降低分辨率、码率等方式减小文件体积，<b>不是打包成 ZIP 压缩包</b>。可以从电脑导入，也可以从下载记录里选已下载的文件。</p>
         <div class="conv-actions">
           <button id="btnPickCompress" class="btn primary" type="button">导入文件</button>
           <button id="btnCompressHistory" class="btn ghost" type="button">从下载记录选择</button>
@@ -496,6 +498,16 @@
             <small>点选立即生效并自动保存</small>
           </div>
           <div class="f">
+            <label>界面字号</label>
+            <div class="seg" id="fontSizeSeg">
+              <button type="button" data-font-size="small">小</button>
+              <button type="button" data-font-size="normal">正常</button>
+              <button type="button" data-font-size="large">大</button>
+              <button type="button" data-font-size="xlarge">超大</button>
+            </div>
+            <small>四档字号，界面元素会一起缩放；点选立即生效并自动保存</small>
+          </div>
+          <div class="f">
             <label>强调色</label>
             <div class="swatches" id="accentRow">
               <button type="button" class="sw" data-accent="blue" title="蓝色"></button>
@@ -511,18 +523,23 @@
             <small>默认「浮岛让位」，点选立即生效并自动保存；共 10 种样式可选</small>
           </div>
           <div class="f">
-            <label>背景图片</label>
+            <label>背景（图片 / 视频 / GIF）</label>
             <div class="inline bg-row">
               <span id="bgName" class="bg-name">未设置</span>
-              <button type="button" id="btnBgPick" class="btn ghost sm">导入图片</button>
+              <button type="button" id="btnBgPick" class="btn ghost sm">导入</button>
               <button type="button" id="btnBgClear" class="btn ghost sm hidden">移除</button>
             </div>
-            <input type="file" id="bgFile" accept="image/png,image/jpeg,.png,.jpg,.jpeg" class="hidden">
-            <small>只支持 PNG / JPG 图片，导入或移除后立即自动保存</small>
+            <input type="file" id="bgFile" accept="image/png,image/jpeg,image/gif,video/mp4,video/webm,.png,.jpg,.jpeg,.gif,.mp4,.webm" class="hidden">
+            <small>支持 PNG / JPG / GIF，或 MP4 / WebM 视频，文件需小于 30MB；导入或移除后立即自动保存</small>
           </div>
           <div class="f hidden" id="liquidGlassRow">
-            <label class="checkline"><input type="checkbox" id="sLiquidGlass" checked> 液态玻璃</label>
-            <small>让界面卡片变成半透明毛玻璃效果；导入背景后默认开启</small>
+            <label>背景玻璃效果</label>
+            <select id="sGlassMode">
+              <option value="off">关</option>
+              <option value="frost">毛玻璃</option>
+              <option value="liquid" selected>液态玻璃</option>
+            </select>
+            <small>液态玻璃会跟随当前强调色着色；导入背景后默认开启</small>
           </div>
         </div>
       </details>
@@ -543,8 +560,14 @@
       <details class="me-card me-section" id="me-about">
         <summary><span><b>关于</b><small>版本、检查更新、解析引擎和漏洞反馈</small></span><i aria-hidden="true"></i></summary>
         <div class="me-section-body">
-          <div class="about-row"><span>版本</span><b id="meVer">v1.20.0</b>
+          <div class="about-row"><span>版本</span><b id="meVer">v1.21.0</b>
             <button id="btnCheckUpdate" class="btn ghost sm" type="button">检查更新</button></div>
+          <div class="about-row"><span>官网</span>
+            <a href="https://tangvidio.netlify.app/" target="_blank" rel="noopener noreferrer">tangvidio.netlify.app</a></div>
+          <div class="about-row"><span>源码</span>
+            <a href="https://github.com/mctangrc/tangchenvideo" target="_blank" rel="noopener noreferrer">github.com/mctangrc/tangchenvideo</a></div>
+          <div class="about-row"><span>许可协议</span>
+            <button id="btnShowEula" class="btn ghost sm" type="button">查看最终用户许可协议</button></div>
           <div class="about-row hidden" id="updateRow"><span>更新</span>
             <span class="upd-inline"><b id="updateText"></b>
             <button id="btnUpdateRow" class="btn ghost sm" type="button">查看</button></span></div>
@@ -616,7 +639,30 @@
 </div>
 
 <!-- 新手指引 -->
+<div id="eula" class="eula hidden" role="dialog" aria-modal="true" aria-labelledby="eulaTitle">
+  <div class="eula-card">
+    <div class="eula-head">
+      <div>
+        <h2 id="eulaTitle">最终用户许可协议</h2>
+        <p>使用本软件前，请完整阅读并同意以下条款。</p>
+      </div>
+    </div>
+    <div class="eula-scroll" id="eulaText">
+      <p><b>视频聚合下载器（VideoHub）</b>是一款本地运行的视频下载与处理工具。本软件与哔哩哔哩、抖音、快手、小红书、微博、腾讯视频、爱奇艺、优酷、央视网等任何平台均<strong>不存在隶属、代理、合作或授权关系</strong>；各平台名称、商标和内容归其权利人所有。</p>
+      <p>本软件只提供链接解析和技术处理能力，不托管、不存储、不传播任何平台的内容。使用者应自行确认拥有下载、保存、剪辑和传播相关内容的权利，并遵守所在地区法律法规及各平台用户协议。严禁将本软件用于侵犯著作权、隐私或其他合法权益的用途。</p>
+      <p>软件按“现状”提供，不作任何明示或默示担保。因平台接口变更、网络环境、使用者操作或第三方内容导致的下载失败、数据丢失或其他损失，开发者不承担责任。请自行备份重要文件。</p>
+      <p>你不得移除本软件中的权利声明或许可提示，不得将本软件用于违法用途。继续使用即表示你已理解并同意本协议；如不同意，请停止使用并关闭本软件。</p>
+    </div>
+    <label class="eula-check"><input type="checkbox" id="eulaAgreeCheck"> 我已阅读并同意《最终用户许可协议》</label>
+    <div class="eula-foot">
+      <button id="eulaDecline" class="btn ghost" type="button">不同意并退出</button>
+      <button id="eulaAgree" class="btn primary" type="button" disabled>同意并继续</button>
+    </div>
+  </div>
+</div>
+
 <div id="guide" class="guide hidden" role="dialog" aria-modal="true" aria-labelledby="guideTitle" aria-describedby="guideDesc">
+  <div id="guideSpot" class="guide-spot hidden" aria-hidden="true"></div>
   <div class="guide-card" id="guideCard" tabindex="-1">
     <div class="guide-top">
       <div class="guide-mark">

@@ -37,7 +37,7 @@ const UPDATE_SLOW_WINDOW_MS = envPositiveInt('VIDEOHUB_UPDATE_WINDOW_MS', 3000);
 const UPDATE_SLOW_MIN_BPS = envPositiveInt('VIDEOHUB_UPDATE_MIN_BPS', 100 * 1024);
 const UPDATE_MONITOR_INTERVAL_MS = Math.max(100, Math.min(1000, Math.floor(UPDATE_SLOW_WARMUP_MS / 4)));
 const UPDATE_STALL_MS = envPositiveInt('VIDEOHUB_UPDATE_STALL_MS', 90000);
-const VERSION = '1.20.0';
+const VERSION = '1.21.0';
 const UPDATE_DIR = path.join(net.appDataDir(), 'updates');
 const BROWSER_PID_FILE = path.join(net.appDataDir(), 'browser.pid');
 // 桌面壳启动 node 时会带 --no-open；Win7 兼容版由 launcher 启动后自己打开浏览器
@@ -49,6 +49,9 @@ const PLATFORM_SEARCH = NODE_MAJOR >= 20;
 const XHS_SEARCH = true;
 // 底部导航样式：默认「浮岛让位」，其他样式可在「我的 → 个性化」里切换
 const NAV_STYLES = ['stretch', 'island', 'line', 'lens', 'flip', 'orbit', 'bookmark', 'spotlight', 'dual', 'stream'];
+const GLASS_MODES = ['off', 'frost', 'liquid'];
+const FONT_SIZES = ['small', 'normal', 'large', 'xlarge'];
+const EULA_VERSION = 1;
 
 // ── 配置 ──
 function defaultSaveDir() {
@@ -61,19 +64,23 @@ function defaultSaveDir() {
 }
 let settings = { saveDir: defaultSaveDir(), concurrency: 3, biliCookie: '', douyinCookie: '', xhsCookie: '', proxy: '',
   theme: 'auto', accent: 'blue', autoOpenFolder: false, guideSeen: false,
-  bgImage: '', liquidGlass: true, skippedUpdateVersion: '', navStyle: 'island' };
+  bgImage: '', glassMode: 'liquid', fontSize: 'normal', eulaAcceptedVersion: 0,
+  skippedUpdateVersion: '', navStyle: 'island' };
 try {
   const raw = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
   settings = { ...settings, ...raw };
+  if (raw.glassMode === undefined && raw.liquidGlass !== undefined) {
+    settings.glassMode = raw.liquidGlass === false ? 'off' : 'liquid';
+  }
 } catch (_) {}
 settings.bgImage = currentBgFile();
-settings.liquidGlass = settings.liquidGlass !== false;
+delete settings.liquidGlass;
 try { fs.mkdirSync(settings.saveDir, { recursive: true }); } catch (_) {}
 
-// 当前保存的背景图片文件名（仅接受程序自己生成的 background.png / background.jpg）
+// 当前保存的背景文件名（仅接受程序自己生成的 background.png/jpg/gif/mp4/webm）
 function currentBgFile() {
   const f = String(settings.bgImage || '');
-  if (!/^background\.(?:png|jpg)$/.test(f)) return '';
+  if (!/^background\.(?:png|jpg|gif|mp4|webm)$/.test(f)) return '';
   try {
     const st = fs.statSync(path.join(net.appDataDir(), f));
     if (st.isFile()) return f;
@@ -87,11 +94,13 @@ function saveSettings(patch) {
   if (!['light', 'dark', 'auto'].includes(settings.theme)) settings.theme = 'auto';
   if (!['blue', 'purple', 'green', 'orange', 'pink'].includes(settings.accent)) settings.accent = 'blue';
   if (!NAV_STYLES.includes(settings.navStyle)) settings.navStyle = 'island';
+  if (!GLASS_MODES.includes(settings.glassMode)) settings.glassMode = 'liquid';
+  if (!FONT_SIZES.includes(settings.fontSize)) settings.fontSize = 'normal';
+  settings.eulaAcceptedVersion = Math.max(0, parseInt(settings.eulaAcceptedVersion, 10) || 0);
   settings.autoOpenFolder = !!settings.autoOpenFolder;
   settings.guideSeen = !!settings.guideSeen;
   settings.skippedUpdateVersion = String(settings.skippedUpdateVersion || '');
   settings.bgImage = currentBgFile();
-  settings.liquidGlass = settings.liquidGlass !== false;
   if (!settings.saveDir) settings.saveDir = defaultSaveDir();
   try { fs.mkdirSync(settings.saveDir, { recursive: true }); } catch (_) {}
   try { fs.writeFileSync(CONFIG, JSON.stringify(settings, null, 2)); } catch (_) {}
@@ -1163,7 +1172,7 @@ function readBody(req) {
   });
 }
 
-// 读取原始图片数据（背景图片，最大 20MB）
+// 读取原始背景数据（背景图片 / 视频 / GIF，最大 30MB）
 function readRawBody(req, limit) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -1175,7 +1184,7 @@ function readRawBody(req, limit) {
       chunks.push(c);
     });
     req.on('end', () => {
-      if (tooBig) reject(new Error('图片太大，请选择 20MB 以内的图片'));
+      if (tooBig) reject(new Error('文件太大，请选择 30MB 以内的图片、GIF 或视频'));
       else resolve(Buffer.concat(chunks));
     });
     req.on('error', reject);
@@ -1186,7 +1195,20 @@ function bgImageExt(buf) {
   if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 &&
       buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a) return 'png';
   if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.length >= 6 && buf.slice(0, 6).toString('ascii') === 'GIF89a') return 'gif';
+  if (buf.length >= 6 && buf.slice(0, 6).toString('ascii') === 'GIF87a') return 'gif';
+  if (buf.length >= 12 && buf.slice(4, 8).toString('ascii') === 'ftyp') return 'mp4';
+  if (buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) return 'webm';
   return '';
+}
+
+function bgMime(f) {
+  if (/\.png$/.test(f)) return 'image/png';
+  if (/\.jpe?g$/.test(f)) return 'image/jpeg';
+  if (/\.gif$/.test(f)) return 'image/gif';
+  if (/\.webm$/.test(f)) return 'video/webm';
+  if (/\.mp4$/.test(f)) return 'video/mp4';
+  return 'application/octet-stream';
 }
 
 let lastSeen = Date.now();
@@ -1245,6 +1267,8 @@ const server = http.createServer(async (req, res) => {
           concurrency: settings.concurrency, ffmpeg: ffmpeg() || '', ytdlp: ytdlp() || '',
           theme: settings.theme, accent: settings.accent, autoOpenFolder: settings.autoOpenFolder,
           guideSeen: !!settings.guideSeen,
+          eulaAccepted: settings.eulaAcceptedVersion >= EULA_VERSION,
+          eulaVersion: EULA_VERSION,
           platformSearch: PLATFORM_SEARCH,
           douyinSearch: PLATFORM_SEARCH,
           xhsSearch: XHS_SEARCH,
@@ -1257,21 +1281,21 @@ const server = http.createServer(async (req, res) => {
           if (!f) return send(res, 404, 'no background', 'text/plain');
           try {
             const buf = fs.readFileSync(path.join(net.appDataDir(), f));
-            return send(res, 200, buf, f.endsWith('.png') ? 'image/png' : 'image/jpeg');
+            return send(res, 200, buf, bgMime(f));
           } catch (_) {
             return send(res, 404, 'no background', 'text/plain');
           }
         }
         if (req.method === 'POST') {
-          const buf = await readRawBody(req, 20 << 20);
-          if (!buf.length) throw new Error('图片为空');
+          const buf = await readRawBody(req, 30 << 20);
+          if (!buf.length) throw new Error('文件为空');
           const ext = bgImageExt(buf);
-          if (!ext) throw new Error('只支持 PNG 或 JPG 图片');
+          if (!ext) throw new Error('只支持 PNG / JPG / GIF 图片，或 MP4 / WebM 视频');
           const dir = net.appDataDir();
           const name = 'background.' + ext;
           const target = path.join(dir, name);
           fs.writeFileSync(target, buf);
-          for (const old of ['background.png', 'background.jpg']) {
+          for (const old of ['background.png', 'background.jpg', 'background.gif', 'background.mp4', 'background.webm']) {
             if (old !== name) { try { fs.unlinkSync(path.join(dir, old)); } catch (_) {} }
           }
           saveSettings({ bgImage: name });
@@ -1279,7 +1303,7 @@ const server = http.createServer(async (req, res) => {
         }
         if (req.method === 'DELETE') {
           const dir = net.appDataDir();
-          for (const f of ['background.png', 'background.jpg']) {
+          for (const f of ['background.png', 'background.jpg', 'background.gif', 'background.mp4', 'background.webm']) {
             try { fs.unlinkSync(path.join(dir, f)); } catch (_) {}
           }
           saveSettings({ bgImage: '' });
@@ -1303,7 +1327,8 @@ const server = http.createServer(async (req, res) => {
           theme: String(body.theme || settings.theme || 'auto'),
           accent: String(body.accent || settings.accent || 'blue'),
           autoOpenFolder: !!body.autoOpenFolder,
-          liquidGlass: body.liquidGlass === undefined ? settings.liquidGlass : !!body.liquidGlass,
+          glassMode: GLASS_MODES.includes(body.glassMode) ? body.glassMode : settings.glassMode,
+          fontSize: FONT_SIZES.includes(body.fontSize) ? body.fontSize : settings.fontSize,
           navStyle: NAV_STYLES.includes(body.navStyle) ? body.navStyle : (settings.navStyle || 'island'),
         });
         warmCookies();
@@ -1316,6 +1341,18 @@ const server = http.createServer(async (req, res) => {
           saveSettings({ guideSeen: body.seen !== false });
         }
         return sendJSON(res, { ok: true, guideSeen: !!settings.guideSeen });
+      }
+
+      case '/api/eula': {
+        if (req.method === 'POST') {
+          const body = await readBody(req);
+          saveSettings({ eulaAcceptedVersion: body.accepted ? EULA_VERSION : 0 });
+        }
+        return sendJSON(res, {
+          ok: true,
+          eulaVersion: EULA_VERSION,
+          accepted: settings.eulaAcceptedVersion >= EULA_VERSION,
+        });
       }
 
       case '/api/settings/cookie': {

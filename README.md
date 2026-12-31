@@ -2,7 +2,8 @@
 
 Windows 桌面视频下载工具，界面是一个独立窗口（WebView2），运行环境、ffmpeg、yt-dlp 都已打包，不需要额外安装 Java、Python 或 ffmpeg。
 
-当前版本：**v1.20.0**（支持 Windows 10 / 11 64 位，以及 Windows 7 32 位兼容版）。
+当前源码版本：**v1.21.0**（支持 Windows 10 / 11 64 位，以及 Windows 7 32 位兼容版）。
+公开 Release 中的安装包目前仍为 **v1.20.0**，v1.21.0 安装包需在 Windows 上重新打包并验证后发布。
 
 ## 下载
 
@@ -21,6 +22,18 @@ Windows 桌面视频下载工具，界面是一个独立窗口（WebView2），�
 | [VideoHub-1.20.0-Portable-Win7-x86.zip](https://ghproxy.net/https://github.com/mctangrc/tangchenvideo/releases/download/v1.20.0/VideoHub-1.20.0-Portable-Win7-x86.zip) | 视频聚合下载器-便携版-Win7-32位-1.20.0.zip | Windows 7 / 8 32 位 | Win7 兼容版 |
 
 下载站源码在 [`下载站/`](下载站/)。
+
+### v1.21.0 更新（源码已更新，安装包待发布）
+
+- 新手指引改为**引导式教程**：直接高亮搜索框、结果区、平台登录和底部工具栏，分步介绍常用功能。
+- 「我的 → 个性化」新增**四档界面字号**：小 / 正常 / 大 / 超大。
+- 背景支持导入 **小于 30MB 的 GIF、MP4、WebM**，原有 PNG / JPG 保留；背景视频静音循环播放。
+- 背景效果改为下拉选择：**关 / 毛玻璃 / 液态玻璃**；液态玻璃会跟随当前强调色着色。
+- 「关于」新增**官网地址**、源码仓库入口和《最终用户许可协议》查看入口。
+- 首次使用前必须同意《最终用户许可协议》（含与各视频平台无关联的声明）；不同意则退出。
+- 「压缩」文案明确为通过降低分辨率、码率等方式减小文件体积，**不是 ZIP 压缩包**。
+- 补充平台名称 / 内容版权声明；安装器标题、欢迎页和完成页文案更新。
+- Windows 端代码版本号为 v1.21.0；Android 核心版仍为 v1.15.0，HarmonyOS 工程仍为界面壳。
 
 ### v1.20.0 更新
 
@@ -81,6 +94,7 @@ src/                  Windows 客户端源码
   launcher.c          Win7 32 位启动器
   res.rc              版本资源
   setup*.nsi          NSIS 安装脚本
+  setup1210.nsi       1.21.0 安装脚本（含安装器头部图）
   setup1200.nsi       1.20.0 安装脚本
   setup1190.nsi       1.19.0 安装脚本（保留）
   setup1181.nsi       1.18.1 安装脚本（保留）
@@ -115,6 +129,6 @@ node src/app/server.js --port=8080
 ## 说明
 
 - 源码里的 `package.json` 目前没有声明 `dependencies`，以实际随仓库提供的 `node_modules` 为准。
-- 本项目代码作者为 VideoHub；仓库暂未附带开源许可证文件。
+- 本项目代码作者为 VideoHub；首次使用需同意软件内的《最终用户许可协议》，该协议不是开源许可证。
 - 发布新版本时请同步更新 `下载站/` 和 `src/app/server.js` 中的 `VERSION`。
-- 公开 GitHub 仓库只保留下载说明和 Release 安装包；源代码、下载站、旧官网不公开。
+- 公开 GitHub 仓库现包含源代码、下载站和 Release 说明；旧官网保留在项目目录中。

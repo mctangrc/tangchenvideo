@@ -31,6 +31,7 @@
 [data-accent="pink"]{--accent:#FF5C8A;--accent-2:#FF8FAE;--accent-rgb:255,92,138}
 
 *{box-sizing:border-box;margin:0;padding:0}
+html{zoom:var(--font-scale,1)}
 html,body{height:100%}
 body{
   font-family:"PingFang SC","Microsoft YaHei UI","Microsoft YaHei","HarmonyOS Sans SC",
@@ -42,6 +43,13 @@ body{
 img{display:block}
 button,input,select,textarea{font-family:inherit;font-size:inherit;color:inherit}
 .hidden{display:none !important}
+
+/* 背景视频 / GIF */
+.bg-video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none}
+.bg-scrim{position:fixed;inset:0;z-index:0;pointer-events:none;background:var(--bg-scrim);display:none}
+body.has-bg-video .bg-scrim{display:block}
+body.has-bg-video{background-image:none}
+.top,main,.status{position:relative;z-index:2}
 
 /* ── 顶栏 ── */
 .top{
@@ -524,6 +532,8 @@ main{flex:1; min-height:0; display:flex; padding:12px 14px 6px; gap:12px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--err);flex:none}
 .dot.ok{background:var(--ok)}
 .engine span{color:var(--sub)}
+.about-row a{color:var(--accent);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.about-row a:hover{text-decoration:underline}
 
 /* ── 新手引导入口 ── */
 .guide-entry{display:flex;align-items:center;justify-content:space-between;gap:14px}
@@ -585,6 +595,50 @@ main{flex:1; min-height:0; display:flex; padding:12px 14px 6px; gap:12px}
 .guide-dot:focus-visible,.guide-skip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .guide-nav{display:flex;align-items:center;gap:8px;flex:none}
 .guide-nav .btn{height:36px}
+
+/* 引导式新手教程：高亮真实界面 */
+.guide.tour{
+  display:block;background:transparent;backdrop-filter:none;padding:0;
+}
+.guide.tour .guide-card{
+  position:fixed;z-index:92;width:min(440px,calc(100vw - 24px));max-height:calc(100vh - 24px);
+  border-color:var(--accent-border);
+  box-shadow:0 26px 80px rgba(8,14,30,.55),0 0 0 1px rgba(var(--accent-rgb),.18);
+}
+.guide.tour .guide-body{grid-template-columns:1fr;gap:0;padding:18px 20px 16px}
+.guide.tour .guide-art{display:none}
+.guide.tour .guide-copy h2{font-size:19px;margin-bottom:8px}
+.guide.tour .guide-desc{font-size:13px;line-height:1.75}
+.guide.tour .guide-tip{margin-top:12px;padding:8px 10px}
+.guide-spot{
+  position:fixed;z-index:91;border-radius:14px;pointer-events:none;
+  box-shadow:0 0 0 9999px rgba(8,13,25,.62),0 0 0 3px var(--accent),0 0 0 7px rgba(var(--accent-rgb),.22);
+  transition:left .22s ease,top .22s ease,width .22s ease,height .22s ease;
+}
+
+/* 最终用户许可协议 */
+.eula{
+  position:fixed;inset:0;z-index:120;display:grid;place-items:center;padding:24px;
+  background:rgba(8,13,25,.66);backdrop-filter:blur(6px);animation:fade .18s ease;
+}
+.eula-card{
+  width:min(720px,100%);max-height:90vh;display:flex;flex-direction:column;gap:14px;
+  background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px 26px 20px;
+  box-shadow:0 34px 90px rgba(8,14,30,.5);animation:pop .22s ease;
+}
+.eula-head h2{font-size:20px;margin-bottom:5px}
+.eula-head p{font-size:12px;color:var(--sub)}
+.eula-scroll{
+  overflow-y:auto;min-height:0;padding:4px 14px 4px 0;border-top:1px solid var(--line-soft);
+  border-bottom:1px solid var(--line-soft);
+}
+.eula-scroll p{font-size:13px;line-height:1.85;color:var(--sub);margin:12px 0}
+.eula-scroll p b,.eula-scroll p strong{color:var(--text)}
+.eula-check{
+  display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text);cursor:pointer;
+}
+.eula-check input{width:16px;height:16px;accent-color:var(--accent);flex:none}
+.eula-foot{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 
 @media (max-width:700px){
   .guide-body{grid-template-columns:1fr;gap:16px;padding:18px}
@@ -784,6 +838,31 @@ body.has-bg.glass .conv-path input{
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 .bg-row .btn{flex:none}
+
+/* 液态玻璃：跟随强调色着色 */
+body.has-bg.glass-liquid .top,
+body.has-bg.glass-liquid .results,
+body.has-bg.glass-liquid .pane-box,
+body.has-bg.glass-liquid .me-card,
+body.has-bg.glass-liquid .tabbar,
+body.has-bg.glass-liquid .edit-card,
+body.has-bg.glass-liquid .convert-card,
+body.has-bg.glass-liquid .compress-panel,
+body.has-bg.glass-liquid .sheet,
+body.has-bg.glass-liquid .me-save.floating{
+  background:linear-gradient(135deg,rgba(var(--accent-rgb),.24),rgba(var(--accent-rgb),.06)),var(--card);
+  -webkit-backdrop-filter:blur(28px) saturate(180%);
+  backdrop-filter:blur(28px) saturate(180%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.46),0 16px 42px rgba(var(--accent-rgb),.18);
+}
+body.has-bg.glass-liquid .searchbar select,
+body.has-bg.glass-liquid .searchbar textarea,
+body.has-bg.glass-liquid .conv-path input{
+  background:linear-gradient(135deg,rgba(var(--accent-rgb),.16),rgba(var(--accent-rgb),.03)),var(--input);
+  -webkit-backdrop-filter:blur(18px) saturate(160%);
+  backdrop-filter:blur(18px) saturate(160%);
+}
+body.has-bg.glass-liquid .tabbar{border-color:rgba(var(--accent-rgb),.34)}
 
 /* ══════════════════════════════════════════════════════════════
    底部导航 10 种样式（默认「浮岛让位」，可在「我的 → 外观」切换）

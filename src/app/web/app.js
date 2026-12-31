@@ -18,8 +18,10 @@
     tabMarker: document.querySelector('.tab-marker'), navStyleRow: $('navStyleRow'),
     sDir: $('sDir'), sConc: $('sConc'), sBili: $('sBili'), sDy: $('sDy'), sXhs: $('sXhs'),
     sProxy: $('sProxy'), sAutoOpen: $('sAutoOpen'), themeSeg: $('themeSeg'), accentRow: $('accentRow'),
-    sLiquidGlass: $('sLiquidGlass'), liquidGlassRow: $('liquidGlassRow'),
+    fontSizeSeg: $('fontSizeSeg'),
+    sGlassMode: $('sGlassMode'), liquidGlassRow: $('liquidGlassRow'),
     bgName: $('bgName'), btnBgPick: $('btnBgPick'), btnBgClear: $('btnBgClear'), bgFile: $('bgFile'),
+    bgVideo: $('bgVideo'),
     btnPickDir: $('btnPickDir'), btnOpenDir: $('btnOpenDir'), meAutoSave: $('meAutoSave'),
     btnUninstall: $('btnUninstall'), btnCheckUpdate: $('btnCheckUpdate'),
     updateRow: $('updateRow'), updateText: $('updateText'), btnUpdateRow: $('btnUpdateRow'),
@@ -39,6 +41,9 @@
     guide: $('guide'), guideCard: $('guideCard'), guideArt: $('guideArt'), guideKicker: $('guideKicker'),
     guideTitle: $('guideTitle'), guideDesc: $('guideDesc'), guideTip: $('guideTip'),
     guideDots: $('guideDots'), guidePrev: $('guidePrev'), guideNext: $('guideNext'), guideSkip: $('guideSkip'),
+    guideSpot: $('guideSpot'),
+    eula: $('eula'), eulaText: $('eulaText'), eulaAgreeCheck: $('eulaAgreeCheck'),
+    eulaAgree: $('eulaAgree'), eulaDecline: $('eulaDecline'), btnShowEula: $('btnShowEula'),
   };
 
   const ed = {
@@ -91,6 +96,11 @@
   let edDraftQueue = Promise.resolve();
   let edDraftLoadStarted = false;
   const ACCENTS = ['blue', 'purple', 'green', 'orange', 'pink'];
+  const FONT_SIZE_OPTIONS = [
+    ['small', '小', '0.9'], ['normal', '正常', '1'], ['large', '大', '1.1'], ['xlarge', '超大', '1.22'],
+  ];
+  const FONT_SIZES = FONT_SIZE_OPTIONS.map((o) => o[0]);
+  const GLASS_MODES = ['off', 'frost', 'liquid'];
   // 底部导航样式：与视频中的 10 种样式对应，默认第 2 种「浮岛让位」
   const NAV_STYLE_OPTIONS = [
     ['stretch', '伸缩标签'], ['island', '浮岛让位', '默认'], ['line', '弹线落点'],
@@ -102,6 +112,8 @@
   let currentTheme = 'auto';
   let currentAccent = 'blue';
   let currentNavStyle = 'island';
+  let currentFontSize = 'normal';
+  let currentGlassMode = 'liquid';
   let navMarkerTimer = 0;
   // 设置自动保存：输入类防抖，开关 / 选择类立即保存
   let settingsLoaded = false;
@@ -192,6 +204,16 @@
     document.documentElement.dataset.accent = a;
     el.themeSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.theme === t));
     el.accentRow.querySelectorAll('.sw').forEach((b) => b.classList.toggle('on', b.dataset.accent === a));
+    applyFontSize(currentFontSize);
+  }
+  function applyFontSize(size) {
+    const s = FONT_SIZES.includes(size) ? size : 'normal';
+    currentFontSize = s;
+    const scale = (FONT_SIZE_OPTIONS.find((o) => o[0] === s) || FONT_SIZE_OPTIONS[1])[2];
+    document.documentElement.style.setProperty('--font-scale', scale);
+    if (el.fontSizeSeg) {
+      el.fontSizeSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.fontSize === s));
+    }
   }
   function previewAppearance(theme, accent) {
     currentTheme = theme || currentTheme;
@@ -247,33 +269,61 @@
     return '/api/background?v=' + encodeURIComponent(savedBgImage) + '&t=' + bgStamp;
   }
 
+  function bgKindOf(name, type) {
+    const ext = (String(name || '').match(/\.([a-z0-9]+)$/i) || [])[1] || '';
+    if (/^(mp4|webm)$/i.test(ext) || /^video\//i.test(String(type || ''))) return 'video';
+    if (/^gif$/i.test(ext) || /^image\/gif/i.test(String(type || ''))) return 'gif';
+    return 'image';
+  }
+
   function applyBackground() {
     const url = backgroundDisplayUrl();
     const hasBg = !!url;
+    const kind = pendingBg ? bgKindOf(pendingBg.name, pendingBg.type) : bgKindOf(savedBgImage, '');
+    const isVideo = hasBg && kind === 'video';
     const body = document.body;
     body.classList.toggle('has-bg', hasBg);
-    body.classList.toggle('glass', hasBg && !!el.sLiquidGlass.checked);
-    if (hasBg) body.style.setProperty('--bg-photo', 'url("' + url.replace(/"/g, '%22') + '")');
+    body.classList.toggle('has-bg-video', isVideo);
+    body.classList.toggle('glass', hasBg && currentGlassMode !== 'off');
+    body.classList.toggle('glass-liquid', hasBg && currentGlassMode === 'liquid');
+    if (hasBg && !isVideo) body.style.setProperty('--bg-photo', 'url("' + url.replace(/"/g, '%22') + '")');
     else body.style.removeProperty('--bg-photo');
+    if (el.bgVideo) {
+      el.bgVideo.classList.toggle('hidden', !isVideo);
+      if (isVideo) {
+        if (el.bgVideo.getAttribute('src') !== url) el.bgVideo.setAttribute('src', url);
+        try { el.bgVideo.play().catch(() => {}); } catch (_) {}
+      } else {
+        try { el.bgVideo.pause(); } catch (_) {}
+        if (el.bgVideo.getAttribute('src')) {
+          el.bgVideo.removeAttribute('src');
+          try { el.bgVideo.load(); } catch (_) {}
+        }
+      }
+    }
     el.liquidGlassRow.classList.toggle('hidden', !hasBg);
     el.btnBgClear.classList.toggle('hidden', !hasBg);
     el.bgName.textContent = pendingBg ? pendingBg.name : (hasBg ? '已设置' : '未设置');
-    el.btnBgPick.textContent = hasBg ? '更换' : '导入图片';
+    el.btnBgPick.textContent = hasBg ? '更换' : '导入';
   }
 
   function chooseBackground(file) {
     if (!file) return;
     const name = file.name || '';
     const ext = (name.match(/\.([a-z0-9]+)$/i) || [])[1];
-    const okExt = !ext || /^(?:png|jpe?g)$/i.test(ext);
-    const okMime = !file.type || file.type === 'image/png' || file.type === 'image/jpeg';
-    if (!okExt || !okMime) { toast('只支持 PNG 或 JPG 图片'); return; }
-    if (file.size > 20 * 1024 * 1024) { toast('图片太大，请选择 20MB 以内的图片'); return; }
+    const okExt = !ext || /^(?:png|jpe?g|gif|mp4|webm)$/i.test(ext);
+    const okMime = !file.type || /^(?:image\/(?:png|jpeg|gif)|video\/(?:mp4|webm))$/i.test(file.type);
+    if (!okExt || !okMime) { toast('只支持 PNG / JPG / GIF，或 MP4 / WebM 视频'); return; }
+    if (file.size >= 30 * 1024 * 1024) { toast('文件太大，请选择小于 30MB 的背景'); return; }
     discardPendingBg();
     pendingBg = file;
     pendingBgUrl = URL.createObjectURL(file);
     bgRemoved = false;
-    el.sLiquidGlass.checked = true;
+    if (currentGlassMode === 'off') {
+      currentGlassMode = 'liquid';
+      if (el.sGlassMode) el.sGlassMode.value = 'liquid';
+      scheduleSettingsSave(0);
+    }
     applyBackground();
     uploadBackgroundNow(file);
   }
@@ -285,8 +335,8 @@
         headers: { 'Content-Type': file.type || 'application/octet-stream' },
         body: file,
       });
-      const j = await r.json().catch(() => ({ ok: false, error: '背景图片保存失败' }));
-      if (!j.ok) throw new Error(j.error || '背景图片保存失败');
+      const j = await r.json().catch(() => ({ ok: false, error: '背景保存失败' }));
+      if (!j.ok) throw new Error(j.error || '背景保存失败');
       savedBgImage = j.file || '';
       bgStamp = Date.now();
       discardPendingBg();
@@ -297,7 +347,7 @@
       discardPendingBg();
       applyBackground();
       setSaveState('保存失败', 'error');
-      toast(e.message || '背景图片保存失败');
+      toast(e.message || '背景保存失败');
     }
   }
 
@@ -314,7 +364,8 @@
       theme: currentTheme,
       accent: currentAccent,
       navStyle: currentNavStyle,
-      liquidGlass: !!el.sLiquidGlass.checked,
+      glassMode: currentGlassMode,
+      fontSize: currentFontSize,
     };
   }
 
@@ -776,11 +827,54 @@
     if (e.key === 'Escape' && updateSheetMode !== 'slow') closeSheet();
   });
 
+  // ── 最终用户许可协议 ──
+  let eulaRequired = false;
+  function showEula(required) {
+    if (required && eulaRequired && !el.eula.classList.contains('hidden')) return;
+    eulaRequired = !!required;
+    el.eula.classList.remove('hidden');
+    el.eulaAgreeCheck.checked = !eulaRequired;
+    el.eulaAgree.disabled = eulaRequired;
+    el.eulaAgree.textContent = eulaRequired ? '同意并继续' : '关闭';
+    el.eulaDecline.classList.toggle('hidden', !eulaRequired);
+    const check = el.eulaAgreeCheck.closest('.eula-check');
+    if (check) check.classList.toggle('hidden', !eulaRequired);
+  }
+  function hideEula() {
+    el.eula.classList.add('hidden');
+  }
+  function acceptEula() {
+    if (!eulaRequired) { hideEula(); return; }
+    api('/api/eula', { accepted: true }).then(() => {
+      status.eulaAccepted = true;
+      hideEula();
+      if (!status.guideSeen) openGuide();
+    }).catch((e) => toast('保存协议状态失败：' + (e.message || '请重试')));
+  }
+  function declineEula() {
+    const wv = window.chrome && window.chrome.webview;
+    if (wv) {
+      try { wv.postMessage('quitApp'); } catch (_) {}
+    } else {
+      try { window.close(); } catch (_) {}
+    }
+    el.eulaText.innerHTML = '<p>你已选择不同意本协议。请关闭本窗口，不再使用本软件。</p>';
+  }
+  if (el.btnShowEula) {
+    el.btnShowEula.addEventListener('click', () => showEula(false));
+  }
+  el.eulaAgreeCheck.addEventListener('change', () => {
+    el.eulaAgree.disabled = eulaRequired && !el.eulaAgreeCheck.checked;
+  });
+  el.eulaAgree.addEventListener('click', acceptEula);
+  el.eulaDecline.addEventListener('click', declineEula);
+
   // ── 新手指引 ──
   let guideOpen = false;
   let guideStep = 0;
   let guideChecked = false;
   let guideLastFocus = null;
+  let guideStartPage = 'videos';
 
   function guideArt(kind) {
     if (kind === 'search') {
@@ -887,24 +981,28 @@
         desc: '把分享链接粘贴到顶部输入框，点「搜索」。<strong>一行一个链接</strong>可以批量解析。也可以输入关键词，按平台搜索视频。',
         tip: searchTip,
         art: guideArt('search'),
+        target: '.searchbar', tab: 'videos',
       },
       {
         title: '先预览，再选清晰度下载',
         desc: '点搜索结果可以预览，不用先下载。点视频行或「预览」旁的下载入口选择清晰度；勾选多个结果后，点「批量下载」。下载进度和记录都在底部「任务」。',
         tip: downloadTip,
         art: guideArt('download'),
+        target: '.results', tab: 'videos',
       },
       {
         title: '登录一下，解锁更多内容',
         desc: 'B站登录后可解锁 1080P / 4K；抖音搜索需要登录；小红书部分内容也需要登录。到「我的」→「平台登录」里登录并获取，或手动粘贴 Cookie。',
         tip: 'Cookie 只保存在本机，不要发给别人；失效后重新登录即可。',
         art: guideArt('login'),
+        target: '#me-platform > summary', tab: 'me', open: '#me-platform',
       },
       {
         title: '还有这些工具，按需使用',
         desc: '「剪辑」可以裁剪、拼接、加字幕和水印；「压缩」可以减小文件体积；「格式转换器」可以在视频、音频、图片格式之间转换。设置都在「我的」里，随时可以重新打开这份指引。',
         tip: '准备好后，点「开始使用」。',
         art: guideArt('tools'),
+        target: '.tabbar',
       },
     ];
   }
@@ -922,6 +1020,52 @@
       `<button type="button" class="guide-dot${i === guideStep ? ' on' : ''}" data-gstep="${i}" aria-label="第 ${i + 1} 步"${i === guideStep ? ' aria-current="step"' : ''}></button>`).join('');
     el.guidePrev.disabled = guideStep === 0;
     el.guideNext.textContent = guideStep === steps.length - 1 ? '开始使用' : '下一步';
+    prepareGuideTarget(s);
+    requestAnimationFrame(positionGuide);
+    setTimeout(positionGuide, 90);
+  }
+
+  function prepareGuideTarget(s) {
+    if (!s) return;
+    if (s.tab) showPage(s.tab);
+    if (s.open) {
+      const box = document.querySelector(s.open);
+      if (box) box.open = true;
+    }
+    const target = s.target ? document.querySelector(s.target) : null;
+    if (target) {
+      try { target.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (_) {}
+    }
+  }
+
+  function positionGuide() {
+    if (!guideOpen) return;
+    const s = guideSteps()[guideStep];
+    const target = s && s.target ? document.querySelector(s.target) : null;
+    if (!target) {
+      el.guide.classList.remove('tour');
+      el.guideSpot.classList.add('hidden');
+      el.guideCard.style.left = '';
+      el.guideCard.style.top = '';
+      return;
+    }
+    const r = target.getBoundingClientRect();
+    const pad = 8;
+    el.guide.classList.add('tour');
+    el.guideSpot.classList.remove('hidden');
+    el.guideSpot.style.left = Math.max(4, r.left - pad) + 'px';
+    el.guideSpot.style.top = Math.max(4, r.top - pad) + 'px';
+    el.guideSpot.style.width = Math.min(window.innerWidth - 8, r.width + pad * 2) + 'px';
+    el.guideSpot.style.height = Math.min(window.innerHeight - 8, r.height + pad * 2) + 'px';
+    const card = el.guideCard;
+    const cw = card.offsetWidth || 420;
+    const ch = card.offsetHeight || 300;
+    let left = Math.min(Math.max(12, r.left + r.width / 2 - cw / 2), window.innerWidth - cw - 12);
+    let top = r.bottom + 18;
+    if (top + ch > window.innerHeight - 12) top = r.top - ch - 18;
+    if (top < 12) top = 12;
+    card.style.left = left + 'px';
+    card.style.top = top + 'px';
   }
 
   function markGuideSeen() {
@@ -935,6 +1079,7 @@
     guideOpen = true;
     guideChecked = true;
     guideStep = 0;
+    guideStartPage = Object.keys(el.pages).find((k) => el.pages[k].classList.contains('on')) || 'videos';
     guideLastFocus = document.activeElement;
     renderGuide();
     el.guide.classList.remove('hidden');
@@ -947,6 +1092,13 @@
     if (!guideOpen) return;
     guideOpen = false;
     el.guide.classList.add('hidden');
+    el.guide.classList.remove('tour');
+    el.guideSpot.classList.add('hidden');
+    el.guideCard.style.left = '';
+    el.guideCard.style.top = '';
+    if (guideStartPage && el.pages[guideStartPage] && !el.pages[guideStartPage].classList.contains('on')) {
+      showPage(guideStartPage);
+    }
     markGuideSeen();
     try { if (guideLastFocus && guideLastFocus.focus) guideLastFocus.focus(); } catch (_) {}
     maybeShowPendingUpdate();
@@ -1007,11 +1159,15 @@
       currentTheme = ['light', 'dark', 'auto'].includes(s.theme) ? s.theme : 'auto';
       currentAccent = ACCENTS.includes(s.accent) ? s.accent : 'blue';
       currentNavStyle = normalizeNavStyle(s.navStyle);
+      currentFontSize = FONT_SIZES.includes(s.fontSize) ? s.fontSize : 'normal';
+      currentGlassMode = GLASS_MODES.includes(s.glassMode)
+        ? s.glassMode
+        : (s.liquidGlass === false ? 'off' : 'liquid');
       savedBgImage = s.bgImage || '';
       bgStamp = Date.now();
       bgRemoved = false;
       discardPendingBg();
-      el.sLiquidGlass.checked = s.liquidGlass !== false;
+      if (el.sGlassMode) el.sGlassMode.value = currentGlassMode;
       applyAppearance(currentTheme, currentAccent);
       applyNavStyle(currentNavStyle);
       applyBackground();
@@ -3162,10 +3318,11 @@
         el.q.placeholder = '输入关键词搜 B 站 / 小红书（抖音搜索不可用，请粘贴抖音链接）';
         el.hint.textContent = 'Win7 兼容版：可搜 B 站 / 小红书；抖音请粘贴链接下载';
       }
+      if (status.eulaAccepted === false) showEula(true);
       // 首次启动自动显示新手指引；用户看过 / 跳过后不再自动弹出
       if (!guideChecked && typeof status.guideSeen === 'boolean') {
         guideChecked = true;
-        if (!status.guideSeen) openGuide();
+        if (!status.guideSeen && status.eulaAccepted !== false) openGuide();
       }
     } catch (e) { /* 忽略 */ }
   }
@@ -3314,6 +3471,13 @@
     const b = e.target.closest('[data-accent]');
     if (b) previewAppearance(currentTheme, b.dataset.accent);
   });
+  el.fontSizeSeg.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-font-size]');
+    if (!b) return;
+    currentFontSize = FONT_SIZES.includes(b.dataset.fontSize) ? b.dataset.fontSize : 'normal';
+    applyFontSize(currentFontSize);
+    scheduleSettingsSave(120);
+  });
   el.navStyleRow.addEventListener('click', (e) => {
     const b = e.target.closest('[data-nav-style]');
     if (b) previewNavStyle(b.dataset.navStyle);
@@ -3336,7 +3500,6 @@
       discardPendingBg();
       bgRemoved = false;
       savedBgImage = '';
-      el.sLiquidGlass.checked = true;
       applyBackground();
       setSaveState('已自动保存', 'saved');
     } catch (e) {
@@ -3346,7 +3509,7 @@
   });
 
   // 我的页操作：更改即自动保存，不再需要「保存设置」按钮
-  const saveOnChangeIds = new Set(['sDir', 'sConc', 'sBili', 'sDy', 'sXhs', 'sProxy', 'sAutoOpen', 'sLiquidGlass']);
+  const saveOnChangeIds = new Set(['sDir', 'sConc', 'sBili', 'sDy', 'sXhs', 'sProxy', 'sAutoOpen', 'sGlassMode']);
   function onMeSettingsEvent(e) {
     const t = e.target;
     if (!t || !t.id) return;
@@ -3356,7 +3519,10 @@
       return;
     }
     if (e.type === 'change' && saveOnChangeIds.has(t.id)) {
-      if (t.id === 'sLiquidGlass') applyBackground();
+      if (t.id === 'sGlassMode') {
+        currentGlassMode = GLASS_MODES.includes(t.value) ? t.value : 'liquid';
+        applyBackground();
+      }
       scheduleSettingsSave(0);
     }
   }
@@ -3554,7 +3720,7 @@
   loadStatus();
   loadSettings();
   loadConvertHistory();
-  window.addEventListener('resize', positionMarker);
+  window.addEventListener('resize', () => { positionMarker(); positionGuide(); });
   if (window.ResizeObserver) {
     const navResize = new ResizeObserver(positionMarker);
     navResize.observe(el.tabbar);
